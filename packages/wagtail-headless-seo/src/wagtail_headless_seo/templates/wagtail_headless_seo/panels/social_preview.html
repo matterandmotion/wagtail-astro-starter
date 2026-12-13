@@ -1,0 +1,22 @@
+{% load i18n %}
+<div class="headless-seo-preview"
+    data-controller="headless-seo-preview"
+    data-headless-seo-preview-fields-value="{{ fields_json }}"
+    data-headless-seo-preview-origin-value="{{ origin }}"
+    data-headless-seo-preview-home-value="{{ is_home|yesno:'true,false' }}"
+    data-headless-seo-preview-site-name-value="{{ site_name }}"
+    data-headless-seo-preview-title-template-value="{{ title_template }}"
+    data-headless-seo-preview-fallback-description-value="{{ fallback_description }}"
+    data-headless-seo-preview-fallback-image-value="{{ fallback_image_url }}">
+    <div class="headless-seo-card" role="group" aria-label="{% trans 'Preview of a shared link' %}">
+        <div class="headless-seo-card__media">
+            <img class="headless-seo-card__image" data-headless-seo-preview-target="image" src="{{ image_url }}" alt="" loading="lazy" decoding="async"{% if not image_url %} hidden{% endif %}>
+        </div>
+        <div class="headless-seo-card__body">
+            <p class="headless-seo-card__domain">{{ host }}</p>
+            <p class="headless-seo-card__title" data-headless-seo-preview-target="socialTitle">{{ social_title }}</p>
+            <p class="headless-seo-card__description" data-headless-seo-preview-target="socialDescription">{{ social_description }}</p>
+        </div>
+    </div>
+    <p class="headless-seo-preview__note">{% trans "Each platform crops and shortens differently; this is an approximation." %}</p>
+</div>

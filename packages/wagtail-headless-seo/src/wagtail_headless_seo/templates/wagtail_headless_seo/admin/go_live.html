@@ -1,0 +1,72 @@
+{% extends "wagtailadmin/generic/base.html" %}
+{% load i18n wagtailadmin_tags %}
+
+{% block main_content %}
+    {% if sites|length > 1 %}
+        <form method="get" class="headless-seo-site-switcher">
+            <label class="w-field__label" for="headless-seo-site">{% trans "Site" %}</label>
+            <select id="headless-seo-site" name="site" data-controller="w-submit" data-action="change->w-submit#submit">
+                {% for option in sites %}
+                    <option value="{{ option.pk }}"{% if option.pk == site.pk %} selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+            </select>
+            <noscript><button type="submit" class="button button-small button-secondary">{% trans "Show" %}</button></noscript>
+        </form>
+    {% endif %}
+
+    <p class="headless-seo-status">
+        {% if status.is_live %}
+            {% icon name="success" classname="headless-seo-status__icon headless-seo-status__icon--live" %}
+            <span>
+                {% blocktrans trimmed with url=status.production_url %}
+                    This site is <strong>live</strong> at {{ url }}.
+                {% endblocktrans %}
+            </span>
+        {% else %}
+            {% icon name="warning" classname="headless-seo-status__icon" %}
+            <span>{% trans "This site is in <strong>staging</strong>: every page tells search engines not to index it, and analytics are off." %}</span>
+        {% endif %}
+    </p>
+
+    <ul class="headless-seo-checks" aria-label="{% trans 'Checks' %}">
+        {% for check in checks %}
+            <li class="headless-seo-check headless-seo-check--{% if check.passed %}passed{% elif check.required %}failed{% else %}warning{% endif %}">
+                {% if check.passed %}
+                    {% icon name="success" classname="headless-seo-check__icon" %}
+                    <span class="w-sr-only">{% trans "Done:" %}</span>
+                {% elif check.required %}
+                    {% icon name="cross" classname="headless-seo-check__icon" %}
+                    <span class="w-sr-only">{% trans "Required, not done:" %}</span>
+                {% else %}
+                    {% icon name="warning" classname="headless-seo-check__icon" %}
+                    <span class="w-sr-only">{% trans "Recommended, not done:" %}</span>
+                {% endif %}
+                <div class="headless-seo-check__body">
+                    <p class="headless-seo-check__label">
+                        {{ check.label }}
+                        {% if check.required %}<span class="headless-seo-check__required">{% trans "Required" %}</span>{% endif %}
+                    </p>
+                    {% if check.help_text %}<p class="headless-seo-check__help">{{ check.help_text }}</p>{% endif %}
+                </div>
+                {% if not check.passed and check.fix_url %}
+                    <a class="button button-small button-secondary" href="{{ check.fix_url }}">{% trans "Fix" %}</a>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+
+    <form method="post" class="headless-seo-actions">
+        {% csrf_token %}
+        <input type="hidden" name="site" value="{{ site.pk }}">
+        {% if status.is_live %}
+            <p>{% trans "Returning to staging tells search engines to drop the site's pages from their results." %}</p>
+            <button type="submit" name="action" value="return_to_staging" class="button button-secondary no">{% trans "Return to staging" %}</button>
+        {% else %}
+            <p>{% trans "Going live lets search engines index the site and turns on analytics." %}</p>
+            <button type="submit" name="action" value="go_live" class="button"{% if not can_go_live %} disabled aria-describedby="headless-seo-blocked"{% endif %}>{% trans "Go live" %}</button>
+            {% if not can_go_live %}
+                <p class="help-block help-warning" id="headless-seo-blocked">{% icon name="warning" %}{% trans "Complete the required checks first." %}</p>
+            {% endif %}
+        {% endif %}
+    </form>
+{% endblock %}

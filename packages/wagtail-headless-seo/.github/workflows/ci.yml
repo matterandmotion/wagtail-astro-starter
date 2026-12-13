@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, to catch a new Wagtail or Django release that breaks the package.
+  schedule:
+    - cron: "17 4 * * 1"
+  # Lets the publish workflow run the same checks before building.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+
+  test:
+    name: test (Python ${{ matrix.python }}, ${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Every supported LTS, from its oldest supported Python and Django.
+          - name: Wagtail 7.4 LTS, Django 5.2
+            python: "3.10"
+            uv_args: --with "wagtail>=7.4,<7.5" --with "django>=5.2,<5.3"
+          - name: Wagtail 7.4 LTS, Django 6.0
+            python: "3.14"
+            uv_args: --with "wagtail>=7.4,<7.5" --with "django>=6.0,<6.1"
+          # The latest release with the oldest Django it supports.
+          - name: latest Wagtail, Django 5.2
+            python: "3.11"
+            uv_args: --upgrade --with "django>=5.2,<5.3"
+          # Everything at its newest version.
+          - name: latest
+            python: "3.14"
+            uv_args: --upgrade
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - run: uv run ${{ matrix.uv_args }} python -c "import django, wagtail; print('Wagtail', wagtail.__version__, 'Django', django.__version__)"
+      - run: uv run ${{ matrix.uv_args }} pytest

@@ -1,0 +1,79 @@
+[project]
+name = "wagtail-headless-seo"
+version = "0.1.0"
+description = "SEO, GEO and AEO controls for headless Wagtail sites, delivered as ready-to-render JSON."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matter and Motion" }]
+requires-python = ">=3.10"
+dependencies = ["wagtail>=7.4"]
+keywords = ["wagtail", "django", "seo", "headless", "json-ld", "robots.txt", "indexnow"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+    "Framework :: Wagtail",
+    "Framework :: Wagtail :: 7",
+    "Framework :: Wagtail :: 8",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: Site Management",
+]
+
+[project.urls]
+Changelog = "https://github.com/matterandmotion/wagtail-headless-seo/blob/main/CHANGELOG.md"
+Source = "https://github.com/matterandmotion/wagtail-headless-seo"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+    "pytest-django>=4.11",
+    "ruff>=0.15",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "CHANGELOG.md", "README.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wagtail_headless_seo"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+filterwarnings = ["error"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "C4", "DJ", "UP", "SIM", "RUF", "S"]
+ignore = [
+    "RUF001", # Typographic characters (× – › “ ”) in user-facing text are intentional.
+    "RUF002",
+    "RUF003",
+    "RUF012", # Django and Wagtail use mutable class attributes (panels, choices) by design.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/migrations/*.py" = ["E501"]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["wagtail_headless_seo"]

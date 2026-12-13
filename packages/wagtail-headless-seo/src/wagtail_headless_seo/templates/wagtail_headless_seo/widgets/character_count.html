@@ -1,0 +1,8 @@
+<div class="headless-seo-count"
+    data-controller="headless-seo-count"
+    data-headless-seo-count-max-value="{{ recommended }}"
+    data-headless-seo-count-label-value="{{ label }}"
+    data-headless-seo-count-over-label-value="{{ over_label }}">
+    {% include input_template_name %}
+    <p class="headless-seo-count__output{% if over %} headless-seo-count__output--over{% endif %}" id="{{ count_id }}" data-headless-seo-count-target="output">{{ initial_label }}</p>
+</div>

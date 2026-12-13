@@ -1,0 +1,20 @@
+{% load i18n %}
+<div class="headless-seo-preview"
+    data-controller="headless-seo-preview"
+    data-headless-seo-preview-fields-value="{{ fields_json }}"
+    data-headless-seo-preview-origin-value="{{ origin }}"
+    data-headless-seo-preview-parent-path-value="{{ parent_path }}"
+    data-headless-seo-preview-home-value="{{ is_home|yesno:'true,false' }}"
+    data-headless-seo-preview-site-name-value="{{ site_name }}"
+    data-headless-seo-preview-title-template-value="{{ title_template }}"
+    data-headless-seo-preview-fallback-description-value="{{ fallback_description }}">
+    <div class="headless-seo-serp" role="group" aria-label="{% trans 'Preview of a search result' %}">
+        <p class="headless-seo-serp__site">
+            <span class="headless-seo-serp__name">{{ site_name }}</span>
+            <span class="headless-seo-serp__url" data-headless-seo-preview-target="url">{{ display_url }}</span>
+        </p>
+        <p class="headless-seo-serp__title" data-headless-seo-preview-target="title">{{ title }}</p>
+        <p class="headless-seo-serp__description" data-headless-seo-preview-target="description">{{ description }}</p>
+    </div>
+    <p class="headless-seo-preview__note">{% trans "Search engines may shorten or rewrite the title and description." %}</p>
+</div>
