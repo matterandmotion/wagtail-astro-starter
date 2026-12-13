@@ -1,0 +1,44 @@
+# Secrets and local env — never commit (CI enforces this)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Django local state
+backend/db.sqlite3
+backend/db.sqlite3-*
+backend/media/
+backend/static/
+backend/staticfiles/
+
+# Node / Astro / Cloudflare
+node_modules/
+frontend/dist/
+frontend/.astro/
+frontend/.cloudflare/
+frontend/.wrangler/
+frontend/src/generated/
+*.log
