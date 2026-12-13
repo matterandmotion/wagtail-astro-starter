@@ -101,7 +101,8 @@ install_kit() {
 setup_accounts() {
   local tmp
   getent group "$WS_GROUP" >/dev/null || groupadd --system "$WS_GROUP"
-  install -d -m 0755 "$WS_SITES_ROOT" "$WS_ETC" "$WS_ETC/sites" /etc/ssh/authorized_keys.d
+  install -d -m 0755 "$WS_SITES_ROOT" "$WS_ETC" "$WS_ETC/sites" "$WS_ENV_DIR" \
+    /etc/ssh/authorized_keys.d
 
   tmp=$(mktemp)
   ws_render "$FILES/sudoers" "$tmp" WS_GROUP="$WS_GROUP" WS_LIB="$WS_LIB"

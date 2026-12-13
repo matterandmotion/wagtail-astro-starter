@@ -1,16 +1,21 @@
 #!/bin/bash
 # host/install-site-units: the shipped unit templates pass validation, and
-# units that would gain privileges, make systemd open files as root or touch
-# other units are rejected. Runs unprivileged (--check --site).
+# units that would gain privileges, make systemd open files as root, leave
+# the site's slice or touch other units are rejected. Runs unprivileged
+# (--check --site).
 # shellcheck source=SCRIPTDIR/testlib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/testlib.sh"
-# shellcheck source=SCRIPTDIR/../lib/common.sh
-source "$OPS/lib/common.sh"
 
 readonly SITE=demo
 readonly HELPER=$OPS/host/install-site-units
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+export WS_ETC=$work/etc
+# shellcheck source=SCRIPTDIR/../lib/common.sh
+source "$OPS/lib/common.sh"
+readonly CONF=$WS_ETC/sites/$SITE.conf
+mkdir -p -- "${CONF%/*}"
+printf 'DOMAIN=cms.example.com\n' >"$CONF"
 
 # Render the templates with the same variables as deploy.sh's render_units.
 render() {
@@ -18,7 +23,7 @@ render() {
   mkdir -p -- "$out"
   for template in "$OPS"/site/templates/systemd/*; do
     ws_render "$template" "$out/site-$SITE-${template##*/}" \
-      SITE="$SITE" SITE_ROOT="$WS_SITES_ROOT/$SITE" \
+      SITE="$SITE" SITE_ROOT="$WS_SITES_ROOT/$SITE" ENV_FILE="$WS_ENV_DIR/$SITE.env" \
       HTTP_SOCKET="$WS_RUN/$SITE.sock" WEB_GROUP="$WS_WEB_GROUP" \
       NIGHTLY_LOCK="$WS_LOCK_DIR" IDLE_TIMEOUT=15min \
       WEB_MEMORY_HIGH=300M WEB_MEMORY_MAX=400M \
@@ -71,8 +76,12 @@ reject "negative nice" web.service Service "Nice=-10" "Nice=-10 is not allowed"
 reject "real-time I/O" web.service Service "IOSchedulingClass=realtime" "is not allowed"
 
 # Files that systemd itself (root) would open or create.
-reject "foreign EnvironmentFile" web.service Service \
-  "EnvironmentFile=$WS_SITES_ROOT/other/shared/.env" "is not allowed"
+reject "an environment file in the site's own tree" web.service Service \
+  "EnvironmentFile=$WS_SITES_ROOT/$SITE/shared/.env" "is not allowed"
+reject "another site's environment file" web.service Service \
+  "EnvironmentFile=$WS_ENV_DIR/other.env" "is not allowed"
+reject "host secrets as environment" worker.service Service \
+  "EnvironmentFile=-$WS_ETC/backup.env" "is not allowed"
 reject "credentials" web.service Service "LoadCredential=x:/etc/shadow" "LoadCredential= is not allowed"
 reject "output to a file" web.service Service "StandardOutput=file:/etc/cron.d/x" "is not allowed"
 reject "input from a file" web.service Service "StandardInput=file:/etc/shadow" "is not allowed"
@@ -82,6 +91,12 @@ reject "bind mounts" web.service Service "BindPaths=/etc:/srv" "BindPaths= is no
 reject "escaping WorkingDirectory" web.service Service \
   "WorkingDirectory=$WS_SITES_ROOT/$SITE/../other" "is not allowed"
 reject "another slice" web.service Service "Slice=system.slice" "is not allowed"
+
+# Resources: only the per-unit memory knobs, inside the site's slice.
+reject "uncapped tasks" web.service Service "TasksMax=infinity" "TasksMax= is not allowed"
+reject "CPU weight" worker.service Service "CPUWeight=10000" "CPUWeight= is not allowed"
+reject "swap limits" tick.service Service "MemorySwapMax=infinity" "MemorySwapMax= is not allowed"
+reject "malformed memory limits" web.service Service "MemoryMax=all" "MemoryMax=all is not allowed"
 reject "special files on sockets" proxy.socket Socket "ListenSpecial=/dev/mem" "ListenSpecial= is not allowed"
 reject "TCP sockets" proxy.socket Socket "ListenStream=0.0.0.0:2222" "is not allowed"
 reject "socket symlinks" proxy.socket Socket "Symlinks=/etc/profile.d/x.sh" "Symlinks= is not allowed"
@@ -112,6 +127,22 @@ expect_fail "rejects symlinks" "not a regular file" check "$dir"
 new_case
 grep -v '^User=' "$work/good/site-$SITE-web.service" >"$dir/site-$SITE-web.service"
 expect_fail "requires User= in services" "must set User=$SITE" check "$dir"
+
+new_case
+grep -v '^Slice=' "$work/good/site-$SITE-proxy.service" >"$dir/site-$SITE-proxy.service"
+expect_fail "requires the site's slice in services" "must set Slice=site-$SITE.slice" check "$dir"
+
+new_case
+printf '[Service]\nUser=%s\nGroup=%s\nSlice=site-%s.slice\nMemoryMax=infinity\nExecStart=/bin/true\n' \
+  "$SITE" "$SITE" "$SITE" >"$dir/site-$SITE-extra.service"
+expect_ok "accepts any memory limit inside the site's slice" check "$dir"
+
+cp -- "$CONF" "$work/conf.saved"
+printf 'SITE_MEMORY_MAX=lots\n' >>"$CONF"
+expect_fail "rejects an invalid SITE_MEMORY_MAX" "SITE_MEMORY_MAX in $CONF must look like" check "$work/good"
+rm -f -- "$CONF"
+expect_fail "requires the site config" "cannot read $CONF" check "$work/good"
+mv -- "$work/conf.saved" "$CONF"
 
 new_case
 printf '[Unit]\nDescription=bell\a\n' >"$dir/site-$SITE-extra.service"

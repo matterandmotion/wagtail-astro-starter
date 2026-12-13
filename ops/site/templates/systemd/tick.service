@@ -18,7 +18,7 @@ Group=@SITE@
 Slice=site-@SITE@.slice
 WorkingDirectory=@SITE_ROOT@/current/backend
 Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
-EnvironmentFile=@SITE_ROOT@/shared/.env
+EnvironmentFile=@ENV_FILE@
 ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py tick
 TimeoutStartSec=30min
 Nice=5

@@ -15,7 +15,7 @@ Group=@SITE@
 Slice=site-@SITE@.slice
 WorkingDirectory=@SITE_ROOT@/current/backend
 Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
-EnvironmentFile=@SITE_ROOT@/shared/.env
+EnvironmentFile=@ENV_FILE@
 ExecStart=/usr/bin/flock @NIGHTLY_LOCK@ @SITE_ROOT@/current/backend/.venv/bin/python manage.py verify_snapshots
 TimeoutStartSec=4h
 Nice=10

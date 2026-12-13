@@ -29,7 +29,8 @@ readonly SITE
 readonly SITE_ROOT=$WS_SITES_ROOT/$SITE
 readonly RELEASES=$SITE_ROOT/releases
 readonly REPO=$SITE_ROOT/repo.git
-readonly ENV_FILE=$SITE_ROOT/shared/.env
+# Root-owned; the site may read it, never change it (see common.sh).
+readonly ENV_FILE=$WS_ENV_DIR/$SITE.env
 # One line per release that went live: "<UTC time> <sha> <ref or rollback>".
 readonly DEPLOY_LOG=$SITE_ROOT/deploys.log
 
@@ -75,11 +76,11 @@ load_config() {
   fi
   [[ $IDLE_TIMEOUT =~ ^[0-9]+(s|min|h)$ ]] || ws_die "IDLE_TIMEOUT must look like 15min"
   for key in WEB_MEMORY_HIGH WEB_MEMORY_MAX TASK_MEMORY_HIGH TASK_MEMORY_MAX; do
-    [[ ${!key} =~ ^([0-9]+[KMG]?|infinity)$ ]] || ws_die "$key must look like 300M"
+    [[ ${!key} =~ $WS_MEMORY_RE ]] || ws_die "$key must look like 300M"
   done
 
   # Management commands get the same environment as the systemd services:
-  # WORK_ENV first, then shared/.env (which wins, as with EnvironmentFile=).
+  # WORK_ENV first, then the env file (which wins, as with EnvironmentFile=).
   [[ -f $ENV_FILE ]] || ws_die "$ENV_FILE is missing (see provision.sh)"
   ws_load_kv "$ENV_FILE" service
   SERVICE_ENV=(
@@ -151,6 +152,7 @@ render_units() {
     ws_render "$template" "$out/site-$SITE-${template##*/}" \
       SITE="$SITE" \
       SITE_ROOT="$SITE_ROOT" \
+      ENV_FILE="$ENV_FILE" \
       HTTP_SOCKET="$WS_RUN/$SITE.sock" \
       WEB_GROUP="$WS_WEB_GROUP" \
       NIGHTLY_LOCK="$WS_LOCK_DIR" \
@@ -160,6 +162,15 @@ render_units() {
       TASK_MEMORY_HIGH="$TASK_MEMORY_HIGH" \
       TASK_MEMORY_MAX="$TASK_MEMORY_MAX"
   done
+}
+
+# Render a release's units with this host's kit and the current site
+# settings, and validate them. Every activation, rollbacks included, does
+# this first: the installed units always match the site config and the
+# validator of today, not those of the day the release was first deployed.
+prepare_units() {
+  render_units "$1"
+  units --check "$RELEASES/$1/.deploy/units"
 }
 
 # Install the release's units (restarting what runs) and make it live.
@@ -250,12 +261,14 @@ on_exit() {
   set +e
   case $STAGE in
     live)
-      ws_warn "deployed, but a cleanup step failed (exit $rc)"
+      ws_warn "deployed, but a step after going live failed (exit $rc)"
       exit "$rc"
       ;;
     switched)
       if [[ -n $OLD_RELEASE ]]; then
         ws_log "rolling back to $OLD_RELEASE"
+        # A subshell: ws_die inside it must not end the rollback.
+        (prepare_units "$OLD_RELEASE") || ws_warn "could not render the old units"
         activate "$OLD_RELEASE" "$OLD_PREVIOUS" || ws_warn "could not reinstall the old units"
         manage "$OLD_RELEASE" rebuild_snapshots || ws_warn "could not rebuild snapshots"
         if health_check; then
@@ -300,8 +313,7 @@ deploy() {
   # idle timeout) and restarts it; the code and database stay as they are.
   if [[ $sha == "$OLD_RELEASE" ]]; then
     ws_log "$sha is already live; rendering its units again and restarting"
-    render_units "$sha"
-    units --check "$RELEASES/$sha/.deploy/units"
+    prepare_units "$sha"
     activate "$sha" "$OLD_PREVIOUS"
     health_check || ws_die "the live release is not healthy"
     record_live "$sha" "$ref"
@@ -319,17 +331,24 @@ deploy() {
   manage "$sha" check --deploy
   manage "$sha" migrate --noinput
   manage "$sha" collectstatic --noinput
+  # Also proves the new serializers on every entry before going live.
   STAGE=snapshots
   manage "$sha" rebuild_snapshots
-  render_units "$sha"
-  units --check "$RELEASES/$sha/.deploy/units"
+  prepare_units "$sha"
 
   STAGE=switched
   activate "$sha" "$OLD_RELEASE"
   health_check || ws_die "the new release is not healthy"
   STAGE=live
-
   record_live "$sha" "$ref"
+
+  # Until the switch, the old worker kept serving editors and may have
+  # regenerated snapshots with the old serializers. Only the new code runs
+  # now, so rebuild once more (this triggers a frontend build only if it
+  # changed anything). A failure here does not roll back a healthy release,
+  # but fails the deploy so that it shows.
+  manage "$sha" rebuild_snapshots ||
+    ws_die "$sha is live, but rebuilding its snapshots failed: run rebuild_snapshots by hand (ops/README.md)"
   prune_releases
   ws_log "deployed $sha"
 }
@@ -342,7 +361,7 @@ rollback() {
     ws_die "there is no previous release to roll back to"
 
   ws_log "rolling back from ${current:-nothing} to $previous"
-  units --check "$RELEASES/$previous/.deploy/units"
+  prepare_units "$previous"
   activate "$previous" "$current"
   manage "$previous" rebuild_snapshots
   health_check || ws_die "the previous release is not healthy"

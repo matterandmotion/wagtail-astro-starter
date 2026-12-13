@@ -9,8 +9,11 @@
 # the sudo caller, never an argument, so a site can only install units named
 # site-<itself>-*.{service,socket,timer}. Files are read with the site's own
 # permissions, and every directive must be on an allowlist: units cannot run
-# as anyone else, gain privileges, make systemd open files as root, or
-# reference other sites' units. --check validates without installing.
+# as anyone else, gain privileges, make systemd open files as root, leave the
+# site's slice, or reference other sites' units. The site's slice,
+# site-<site>.slice, is written here from the root-owned site config, so its
+# memory cap holds whatever the units say. --check validates without
+# installing.
 #
 # An operator (root) or an unprivileged test names the site with --site.
 set -Eeuo pipefail
@@ -23,6 +26,8 @@ source "$here/../lib/common.sh"
 
 readonly UNIT_DIR=/etc/systemd/system
 readonly MAX_UNIT_BYTES=65536
+# Default for SITE_MEMORY_MAX (everything a site runs, together).
+readonly DEFAULT_SITE_MEMORY_MAX=1500M
 # System units a site unit may depend on or be wanted by.
 readonly SYSTEM_UNITS=" network.target network-online.target nss-lookup.target
   time-sync.target remote-fs.target postgresql.service sockets.target
@@ -32,8 +37,9 @@ usage() {
   cat <<'EOF'
 usage: install-site-units [--check] [--site NAME] DIR
 
-Validate the unit files in DIR and, without --check, install them for the
-site, remove its stale units, enable sockets/timers and restart what runs.
+Validate the unit files in DIR and, without --check, install them and the
+site's slice, remove its stale units, enable sockets/timers and restart what
+runs.
 EOF
 }
 
@@ -160,7 +166,8 @@ check_directive() {
     Service.Slice) [[ $value == "site-$site.slice" ]] ;;
     Service.RuntimeDirectory) [[ $value == "site-$site" ]] ;;
     Service.WorkingDirectory) path_under "${value#-}" "$site_root" ;;
-    Service.EnvironmentFile) [[ ${value#-} == "$site_root/shared/.env" ]] ;;
+    # systemd reads it as root: only the root-owned file made for the site.
+    Service.EnvironmentFile) [[ ${value#-} == "$WS_ENV_DIR/$site.env" ]] ;;
     Service.ExecStart | Service.ExecStartPre | Service.ExecStartPost | \
       Service.ExecCondition | Service.ExecReload | Service.ExecStop | \
       Service.ExecStopPost)
@@ -187,11 +194,12 @@ check_directive() {
       Service.RestartForceExitStatus | Service.RemainAfterExit | \
       Service.NotifyAccess | Service.OOMPolicy | Service.SyslogIdentifier | \
       Service.LogLevelMax | Service.RuntimeDirectoryMode | \
-      Service.RuntimeDirectoryPreserve | Service.TasksMax | \
-      Service.MemoryAccounting | Service.MemoryHigh | Service.MemoryMax | \
-      Service.MemorySwapMax | Service.CPUAccounting | Service.CPUQuota | \
-      Service.CPUWeight | Service.IOWeight | Service.IOSchedulingPriority)
+      Service.RuntimeDirectoryPreserve | Service.IOSchedulingPriority)
       return 0 ;;
+    # The per-unit knobs of the site config. They divide the site's budget
+    # but cannot exceed it: the slice above them caps the site as a whole.
+    # Other resource controls (TasksMax=, CPUWeight=, ...) are not allowed.
+    Service.MemoryHigh | Service.MemoryMax) [[ $value =~ $WS_MEMORY_RE ]] ;;
 
     Socket.ListenStream) [[ $value == "$WS_RUN/$site.sock" ]] ;;
     Socket.SocketUser) [[ $value == "$site" ]] ;;
@@ -219,7 +227,7 @@ check_directive() {
 validate_unit() {
   local name=$1 file=$staging/$1 kind=${unit_kind[$1]}
   local raw line="" section="" key value n=0 rc where
-  local has_user=0 has_group=0
+  local has_user=0 has_group=0 has_slice=0
   local main_section=${kind^}
 
   if LC_ALL=C grep -q '[[:cntrl:]]' < <(LC_ALL=C tr -d '\t\n' <"$file"); then
@@ -259,6 +267,7 @@ validate_unit() {
       case "$section.$key" in
         Service.User) has_user=1 ;;
         Service.Group) has_group=1 ;;
+        Service.Slice) has_slice=1 ;;
         Service.Type) unit_type[$name]=$value ;;
       esac
       [[ $section == Install ]] && unit_installs[$name]=1
@@ -271,7 +280,31 @@ validate_unit() {
 
   if [[ $kind == service ]]; then
     ((has_user && has_group)) || fail "$name: must set User=$site and Group=$site"
+    # Without it a service would run in system.slice, outside the caps of
+    # both the site and site.slice (all sites together).
+    ((has_slice)) || fail "$name: must set Slice=site-$site.slice"
   fi
+}
+
+# Render the site's slice from its root-owned config into the staging
+# directory. Every service runs in it (validate_unit), so the cap applies to
+# the site as a whole, however many units its templates add.
+render_slice() {
+  local -A conf=()
+  local limit
+  ws_load_kv "$WS_ETC/sites/$site.conf" conf
+  limit=${conf[SITE_MEMORY_MAX]:-$DEFAULT_SITE_MEMORY_MAX}
+  [[ $limit =~ $WS_MEMORY_RE ]] || fail "SITE_MEMORY_MAX in $WS_ETC/sites/$site.conf must look like 1500M"
+  cat >"$staging/.slice" <<EOF
+# Installed by install-site-units from $WS_ETC/sites/$site.conf; edit
+# SITE_MEMORY_MAX there and deploy. Every unit of the site runs in this slice,
+# a child of site.slice (all sites together).
+[Unit]
+Description=$site backend (all units)
+
+[Slice]
+MemoryMax=$limit
+EOF
 }
 
 # --- installing -----------------------------------------------------------
@@ -279,6 +312,13 @@ validate_unit() {
 install_units() {
   local name path
   local -a changed=() stale=() enable=() restart=() start=() running=()
+
+  # Before the units, so a new unit never starts outside the cap.
+  path=$UNIT_DIR/site-$site.slice
+  if ! cmp -s -- "$staging/.slice" "$path"; then
+    install -m 0644 -o root -g root -- "$staging/.slice" "$path"
+    ws_log "$site: updated ${path##*/}"
+  fi
 
   for name in "${!unit_kind[@]}"; do
     if ! cmp -s -- "$staging/$name" "$UNIT_DIR/$name"; then
@@ -368,6 +408,7 @@ main() {
   for name in "${!unit_kind[@]}"; do
     validate_unit "$name"
   done
+  render_slice
 
   if ((check_only)); then
     ws_log "$site: ${#unit_kind[@]} units valid"

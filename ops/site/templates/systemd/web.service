@@ -17,7 +17,7 @@ Group=@SITE@
 Slice=site-@SITE@.slice
 WorkingDirectory=@SITE_ROOT@/current/backend
 Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
-EnvironmentFile=@SITE_ROOT@/shared/.env
+EnvironmentFile=@ENV_FILE@
 RuntimeDirectory=site-@SITE@
 ExecStart=@SITE_ROOT@/current/backend/.venv/bin/gunicorn config.wsgi:application \
     --bind unix:/run/site-@SITE@/gunicorn.sock \

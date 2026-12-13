@@ -1,7 +1,8 @@
 #!/bin/bash
 # site/deploy.sh end to end, unprivileged, with stand-ins for uv, manage.py,
 # sudo (which still runs the real unit validator), curl and the journal:
-# releases and links, local packages, every failure path and its rollback,
+# releases and links, local packages, the environment file, snapshot
+# rebuilds before and after the switch, every failure path and its rollback,
 # manual rollback, pruning, and parsing of the SSH forced command.
 # shellcheck source=SCRIPTDIR/testlib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/testlib.sh"
@@ -18,14 +19,15 @@ export WS_SITES_ROOT=$work/srv WS_ETC=$work/etc WS_LIB=$OPS
 export STUB_LOG=$work/calls.log STUB_FAIL=$work/fail
 export STUB_SITE_ROOT=$WS_SITES_ROOT/$SITE
 site_root=$STUB_SITE_ROOT
+env_file=$WS_ETC/env/$SITE.env
 stubs=$work/stubs
 origin=$work/origin
 
 # --- host and site layout (what bootstrap.sh and provision.sh create) -----
 
-mkdir -p -- "$stubs" "$STUB_FAIL" "$site_root/releases" "$site_root/shared" "$WS_ETC/sites"
+mkdir -p -- "$stubs" "$STUB_FAIL" "$site_root/releases" "$WS_ETC/sites" "${env_file%/*}"
 git init --quiet --bare "$site_root/repo.git"
-printf 'SECRET_KEY=test\n' >"$site_root/shared/.env"
+printf 'SECRET_KEY=test\n' >"$env_file"
 cat >"$WS_ETC/sites/$SITE.conf" <<EOF
 REPO_URL=$origin
 DOMAIN=cms.example.com
@@ -34,7 +36,8 @@ EOF
 
 # --- stand-ins ------------------------------------------------------------
 
-# A step fails when STUB_FAIL/<step> exists and is empty or names the release.
+# A step fails when STUB_FAIL/<step> exists and is empty or names the release,
+# or when STUB_FAIL/<step>.live names the release and it is live.
 cat >"$stubs/uv" <<EOF
 #!/bin/bash
 # uv sync: make a venv whose python records bytecode compilation and
@@ -54,8 +57,13 @@ if [[ \$1 == -m ]]; then
   exit 0
 fi
 printf 'manage %s %s\n' "\$release" "\$2" >>"$STUB_LOG"
+# Like the backend, refuse to run without the site's environment.
+[[ \$SECRET_KEY == test ]] || { echo "error: SECRET_KEY is not set" >&2; exit 1; }
 f="$STUB_FAIL/\$2"
 if [[ -e \$f ]] && { [[ ! -s \$f ]] || [[ \$(<"\$f") == "\$release" ]]; }; then exit 1; fi
+f="$STUB_FAIL/\$2.live"
+live=\$(basename "\$(readlink "$STUB_SITE_ROOT/current")")
+if [[ -e \$f && \$(<"\$f") == "\$release" && \$live == "\$release" ]]; then exit 1; fi
 PY
 chmod +x .venv/bin/python
 EOF
@@ -156,6 +164,18 @@ expect_eq "a commit without packages/ deploys without it" no \
 expect_logged "first deploy validates its units" "units-check $v1"
 expect_logged "first deploy installs its units" "units-install $v1"
 expect_logged "first deploy is health-checked" "health $v1"
+expect_eq "first deploy rebuilds snapshots before and after the switch" 2 \
+  "$(grep -cxF -- "manage $v1 rebuild_snapshots" "$STUB_LOG")"
+expect_eq "the second snapshot rebuild runs after the health check" \
+  "health $v1|manage $v1 rebuild_snapshots" "$(tail -n 2 -- "$STUB_LOG" | paste -sd '|' -)"
+expect_ok "units read the root-owned environment file" \
+  grep -qxF -- "EnvironmentFile=$env_file" "$site_root/releases/$v1/.deploy/units/site-$SITE-web.service"
+
+reset
+mv -- "$env_file" "$work/env.saved"
+expect_fail "a missing environment file fails the deploy" "$env_file is missing" deploy v2
+expect_eq "a missing environment file changes nothing" "$v1" "$(link current)"
+mv -- "$work/env.saved" "$env_file"
 
 reset
 printf '%s' "$v2" >"$STUB_FAIL/health"
@@ -165,6 +185,8 @@ expect_eq "rollback restores the previous link" "" "$(link previous)"
 expect_logged "rollback reinstalls the old units" "units-install $v1"
 expect_logged "rollback rebuilds snapshots with the old code" "manage $v1 rebuild_snapshots"
 expect_eq "failed release is removed" no "$([[ -d $site_root/releases/$v2 ]] && echo yes || echo no)"
+expect_eq "an unhealthy release does not rebuild snapshots after the switch" 1 \
+  "$(grep -cxF -- "manage $v2 rebuild_snapshots" "$STUB_LOG")"
 
 reset
 : >"$STUB_FAIL/migrate"
@@ -206,6 +228,8 @@ expect_ok "rollback succeeds" deploy rollback
 expect_eq "rollback makes the previous release live" "$v1" "$(link current)"
 expect_eq "rollback keeps the release it left as previous" "$v2" "$(link previous)"
 expect_logged "rollback rebuilds snapshots" "manage $v1 rebuild_snapshots"
+expect_ok "rollback renders the units with the current site settings" \
+  grep -q -- '--exit-idle-time=5min' "$site_root/releases/$v1/.deploy/units/site-$SITE-proxy.service"
 expect_ok "rolling back again succeeds" deploy rollback
 expect_eq "rolling back twice returns to the newer release" "$v2" "$(link current)"
 
@@ -223,5 +247,14 @@ expect_fail "rejects extra words from SSH" "usage" env SSH_ORIGINAL_COMMAND='v1;
 expect_fail "rejects path-like refs" "invalid ref" deploy ../v1
 expect_fail "rejects unknown refs" "unknown ref" deploy no-such-tag
 expect_output "status shows the live release" "live:     $v3" deploy status
+
+reset
+printf '%s' "$v4" >"$STUB_FAIL/rebuild_snapshots.live"
+expect_fail "a failed snapshot rebuild after going live fails the deploy" \
+  "$v4 is live, but rebuilding its snapshots failed" deploy v4
+expect_eq "a failed snapshot rebuild after going live keeps the release" "$v4" "$(link current)"
+expect_not_logged "a failed snapshot rebuild after going live does not roll back" "units-install $v3"
+expect_ok "a failed snapshot rebuild after going live records the release" \
+  grep -q -- " $v4 v4\$" "$site_root/deploys.log"
 
 finish

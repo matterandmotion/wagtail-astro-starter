@@ -15,6 +15,12 @@ else
 fi
 readonly WS_SITES_ROOT WS_ETC WS_LIB
 
+# Each site's production environment, <site>.env, root:<site> mode 640.
+# systemd reads EnvironmentFile= as root and follows symlinks, so the file
+# must sit where only root can create or replace anything along its path:
+# never in the site's own tree.
+readonly WS_ENV_DIR=$WS_ETC/env
+
 # uv-managed Python interpreters shared by every site.
 readonly WS_PYTHON_DIR=/opt/wagtail-sites/python
 
@@ -31,6 +37,9 @@ readonly WS_WEB_GROUP=www-data
 # its unit names (site-<name>-<role>). No hyphens: they would make unit names
 # ambiguous between sites and need quoting in SQL.
 readonly WS_SITE_RE='^[a-z][a-z0-9_]{0,30}$'
+
+# Memory limits in a site's config, in a form systemd's MemoryMax= takes.
+readonly WS_MEMORY_RE='^([0-9]+[KMG]?|infinity)$'
 
 ws_log() {
   printf '==> %s\n' "$*" >&2
