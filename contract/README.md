@@ -36,7 +36,9 @@ Rules for changing this contract:
   non-2xx, timeout, malformed JSON or schema failure as a build failure (after
   retries for network errors and 5xx on GET requests).
 - **Hashes:** lowercase hex SHA-256 of the canonical JSON of the object
-  *without* its own `hash` key: `json.dumps(obj, sort_keys=True,
+  *without* its own `hash` key (for globals and redirects that includes
+  `schema_version`). The frontend only compares hashes, never recomputes
+  them: `json.dumps(obj, sort_keys=True,
   separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8.
 - **Paths:** site-relative, always start and end with `/` (home is `/`). No
   host names appear in paths, so the same build works on a staging host and on
@@ -53,7 +55,12 @@ Rules for changing this contract:
 - **Types:** Wagtail model labels, e.g. `pages.StandardPage`.
 - **Reserved top-level slugs** (the backend refuses them for children of the
   home page because the frontend owns these paths): `api`, `media`, `cdn-cgi`,
-  `_astro`, `404`, `500`.
+  `404`, `500`, and every slug starting with `_` (`_astro`, and Cloudflare's
+  `_headers` / `_redirects`).
+- **Frontend URLs** use trailing slashes like every page
+  (`trailingSlash: 'always'`): the preview route is `/api/preview/` and the
+  form endpoint is `/api/forms/{id}/`. Media URLs (`/media/…`) are files and
+  have no trailing slash.
 
 ## Endpoints
 
@@ -202,7 +209,7 @@ items fails the build (Cloudflare's static redirect limit).
 ### `GET preview?content_type=pages.standardpage&token=…`
 
 Called by the frontend's on-demand preview route
-(`/api/preview?content_type=…&token=…`, opened by Wagtail through
+(`/api/preview/?content_type=…&token=…`, opened by Wagtail through
 wagtail-headless-preview). Returns the draft as a normal Entry; `hash` may be
 an empty string. A page that has never been saved previews with `id`
 `page:0` (and `form.id` 0), and `first_published_at`, `last_published_at` and
@@ -419,7 +426,7 @@ The frontend fails the build on a block type it has no component for.
 }
 ```
 
-- `form.id` is the page pk; the browser posts to `/api/forms/{id}`.
+- `form.id` is the page pk; the browser posts to `/api/forms/{id}/`.
 - `type` is one of Wagtail's form builder types: `singleline`, `multiline`,
   `email`, `number`, `url`, `checkbox`, `checkboxes`, `dropdown`,
   `multiselect`, `radio`, `date`, `datetime`, `hidden`.
