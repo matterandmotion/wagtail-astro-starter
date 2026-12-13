@@ -52,16 +52,34 @@ Log in once with `npx cf auth login` (from `frontend/`), then:
 
 1. **R2 bucket**, private (no public access, no `r2.dev` URL):
    `npx cf r2 buckets create --name example-co-media`
-2. **R2 API token** for the backend: R2 › Manage API tokens › create a token
+2. **Lifecycle rule** on the bucket: form submissions the CMS could not
+   store are kept under `form-dead-letters/` and hold personal data, so
+   delete them after 30 days. In the dashboard: R2 › the bucket › Settings ›
+   Object lifecycle rules › **Add rule**, prefix `form-dead-letters/`,
+   expire objects 30 days after upload. Or with the CLI; `replace` sets the
+   bucket's whole lifecycle configuration, so it restates R2's default rule
+   that aborts unfinished multipart uploads after 7 days:
+
+   ```sh
+   npx cf r2 buckets lifecycle replace example-co-media --rules '[
+     {"id": "Abort unfinished multipart uploads", "enabled": true, "conditions": {"prefix": ""},
+      "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 604800}}},
+     {"id": "Delete form dead letters", "enabled": true, "conditions": {"prefix": "form-dead-letters/"},
+      "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 2592000}}}
+   ]'
+   npx cf r2 buckets lifecycle get example-co-media
+   ```
+
+3. **R2 API token** for the backend: R2 › Manage API tokens › create a token
    with *Object Read & Write* on that bucket only. Note the access key ID, the
    secret access key and the account ID.
-3. **Queues**, both created explicitly (the dead-letter queue is not a
+4. **Queues**, both created explicitly (the dead-letter queue is not a
    binding, so a deploy does not create it):
    `npx cf queues create --queue-name example-co-forms` and
    `npx cf queues create --queue-name example-co-forms-dlq`
-4. **Email Service**: onboard the domain of `FORMS_FROM_EMAIL`. Sending to
+5. **Email Service**: onboard the domain of `FORMS_FROM_EMAIL`. Sending to
    addresses that are not verified on the account needs the Workers Paid plan.
-5. **Turnstile**: create a widget whose hostnames include the staging host
+6. **Turnstile**: create a widget whose hostnames include the staging host
    and the production host(s). Note the site key and the secret key.
 
 ## 3. VPS: the backend
@@ -83,7 +101,7 @@ first if it is new). In short:
    | Variable | Value |
    | --- | --- |
    | `FRONTEND_URL` | `https://example-co.staging.agency.example` (the staging host until go-live) |
-   | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | from step 2.2 |
+   | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | from step 2.3 |
    | `CLOUDFLARE_DEPLOY_HOOK_URL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | leave empty for now (step 5) |
 
 5. In GitHub: repository variables `DEPLOY_HOST`, `DEPLOY_USER`
@@ -168,7 +186,10 @@ same-zone source.
 - Submit the contact form: the notification email arrives, and the
   submission appears in the admin under **Forms** shortly after.
 
-Editors can now enter content. See [guides/editors.md](guides/editors.md).
+Editors can now enter content. Put their accounts in Wagtail's **Editors**
+or **Moderators** group: both can also open Deployments, trigger rebuilds
+and review form submissions. Any other group needs those permissions
+granted in Settings › Groups. See [guides/editors.md](guides/editors.md).
 
 ## Go-live
 

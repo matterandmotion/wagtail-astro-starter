@@ -101,9 +101,9 @@ only if `rebuild_snapshots` did not run; check the deploy log.
 lists submissions that arrived after their form changed, was unpublished or
 was deleted. They are stored with the data as the visitor sent it; their
 notification email went out at the time. Contact the visitor if needed, then
-**Mark as reviewed**. Users need the "Can view form intake" permission to
-see the list and "Can change form intake" to mark entries (Settings ›
-Groups).
+**Mark as reviewed**. The Editors and Moderators groups may do both by
+default; other groups need "Can view form intake" to see the list and "Can
+change form intake" to mark entries (Settings › Groups).
 
 ## Form deliveries failing, dead-letter alert
 
@@ -111,7 +111,10 @@ The alert email ("Form submissions not stored") contains every affected
 submission and the R2 key it is kept under
 (`form-dead-letters/{date}/{submission_id}.json` in the site's bucket). The
 notification emails were sent when the visitors submitted; only the records
-in Wagtail are missing.
+in Wagtail are missing. The bucket's lifecycle rule deletes these objects
+30 days after they were stored
+([DEPLOYMENT.md](DEPLOYMENT.md#2-cloudflare-storage-queues-email-turnstile)),
+so deal with them before then.
 
 1. In the Worker logs, find `forms.delivery_retry` and
    `forms.delivery_permanent_failure` events; `detail` holds the HTTP status
@@ -236,7 +239,9 @@ Generate values with `openssl rand -hex 32`. After editing
 - Admin › Deployments › **Full rebuild**: bumps the manifest's
   `full_rebuild_token`, so the next build runs `astro build --force` and
   refetches everything. Use it after changes outside CMS content or when
-  something looks stale.
+  something looks stale. The Editors and Moderators groups may open
+  Deployments and rebuild by default; other groups need "Can view
+  deployment" and "Can trigger site rebuilds" (Settings › Groups).
 - If the build cache itself is suspect: set the Workers Builds variable
   `ASTRO_INCREMENTAL=0`, run a build, then remove the variable. Or clear the
   cache (the Worker › Settings › Build › Build cache › Clear Cache): the next

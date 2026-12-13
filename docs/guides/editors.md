@@ -77,7 +77,8 @@ says "The website was not updated" when the latest rebuild failed.
 | Cancelled | the rebuild was stopped in Cloudflare |
 | Skipped | no rebuild is set up for this environment |
 
-Buttons (for users allowed to trigger rebuilds):
+Buttons (for users allowed to trigger rebuilds, which includes the Editors
+and Moderators groups):
 
 - **Rebuild now**: rebuild without waiting. Useful after a failed rebuild
   once the problem is fixed.
