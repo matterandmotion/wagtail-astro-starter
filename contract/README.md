@@ -24,7 +24,10 @@ Rules for changing this contract:
 
 - **Base URL:** `{CMS_URL}/api/headless/v1/`.
 - **Auth:** every endpoint except form submissions requires
-  `Authorization: Bearer {HEADLESS_BUILD_TOKEN}`. Wrong or missing token → 401.
+  `Authorization: Bearer {HEADLESS_BUILD_TOKEN}`. `preview` and `globals`
+  also accept the narrower `HEADLESS_PREVIEW_TOKEN`, which is what the
+  frontend Worker holds at runtime (as its `CMS_PREVIEW_TOKEN` secret), so
+  the Worker never has the build token. Wrong or missing token → 401.
 - **Format:** JSON, UTF-8. Responses carry `Cache-Control: no-store`.
 - **Errors:** non-2xx with body `{"error": {"code": "…", "message": "…"}}`
   (form intake adds `fields` for `invalid_data`). Codes in use:
@@ -251,10 +254,12 @@ Responses:
 | `400` | `invalid_payload`, `invalid_data` (with `fields`), `too_large` | ack, log as permanent failure |
 | `401` | `bad_signature` (bad signature or stale timestamp) | retry (clock skew or secret rotation) |
 | `404` | `form_not_found` (no such live form page) | ack, log as permanent failure |
-| `5xx` / network | — | retry |
+| any other status, timeout, network error | — | retry |
 
-JSON values map to form input the way a browser would post them: lists are
-multiple values, `true` is `"on"`, `false`/`null` are omitted.
+`data` holds every field of the form: `""` when empty, `false` for an
+unchecked checkbox, `[]` for an empty multi-value field. JSON values map to
+form input the way a browser would post them: lists are multiple values,
+`true` is `"on"`, `false`/`null` are omitted.
 
 ## Entry
 
