@@ -1,0 +1,91 @@
+name: Deploy backend
+
+# Deploys the backend to the VPS: SSH with a key whose only permitted command
+# is deploy.sh (ops/README.md, "GitHub Actions"). Configure in the site repo:
+#   repository variables  DEPLOY_HOST, DEPLOY_USER (the site name), DEPLOY_PORT (optional)
+#   environment "production" secrets  DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+# The starter repository itself sets no DEPLOY_HOST, so the job is skipped there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (tag, branch or commit SHA)
+        required: true
+        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One deploy at a time, never cancelled half-way.
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: ${{ vars.DEPLOY_HOST != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Choose the ref
+        id: ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
+          TAG: ${{ github.ref_name }}
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            ref=$INPUT_REF
+          else
+            # Deploy the exact commit the tag pointed at when it was pushed.
+            ref=$TAG_SHA
+            echo "Tag $TAG is $TAG_SHA"
+          fi
+          if [[ ! $ref =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ || $ref == *..* ]]; then
+            echo "::error::not a valid git ref: $ref"
+            exit 1
+          fi
+          echo "ref=$ref" >>"$GITHUB_OUTPUT"
+
+      - name: Install the deploy key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [[ -z $DEPLOY_SSH_KEY || -z $DEPLOY_KNOWN_HOSTS ]]; then
+            echo "::error::set DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS in the production environment"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >~/.ssh/deploy_known_hosts
+
+      # The host key is pinned (StrictHostKeyChecking with only the known
+      # key). The server runs `deploy.sh deploy <ref>` whatever is asked, and
+      # keeps going (and rolls back on failure) if this connection drops.
+      - name: Deploy ${{ steps.ref.outputs.ref }}
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          ssh -T -p "$DEPLOY_PORT" -i ~/.ssh/deploy_key \
+            -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/deploy_known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+            "$DEPLOY_USER@$DEPLOY_HOST" deploy "$REF"
+
+      - name: Remove the deploy key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/deploy_key

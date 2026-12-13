@@ -1,0 +1,376 @@
+#!/bin/bash
+# install-site-units: validate and install one site's systemd units.
+#
+# deploy.sh renders the unit templates of the release it deploys and runs
+#
+#   sudo -n /usr/local/lib/wagtail-sites/host/install-site-units [--check] DIR
+#
+# (allowed for the `sites` group by /etc/sudoers.d/wagtail-sites). The site is
+# the sudo caller, never an argument, so a site can only install units named
+# site-<itself>-*.{service,socket,timer}. Files are read with the site's own
+# permissions, and every directive must be on an allowlist: units cannot run
+# as anyone else, gain privileges, make systemd open files as root, or
+# reference other sites' units. --check validates without installing.
+#
+# An operator (root) or an unprivileged test names the site with --site.
+set -Eeuo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+
+here=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+# shellcheck source=SCRIPTDIR/../lib/common.sh
+source "$here/../lib/common.sh"
+
+readonly UNIT_DIR=/etc/systemd/system
+readonly MAX_UNIT_BYTES=65536
+# System units a site unit may depend on or be wanted by.
+readonly SYSTEM_UNITS=" network.target network-online.target nss-lookup.target
+  time-sync.target remote-fs.target postgresql.service sockets.target
+  timers.target multi-user.target "
+
+usage() {
+  cat <<'EOF'
+usage: install-site-units [--check] [--site NAME] DIR
+
+Validate the unit files in DIR and, without --check, install them for the
+site, remove its stale units, enable sockets/timers and restart what runs.
+EOF
+}
+
+site=""
+site_root=""
+staging=""
+declare -A unit_kind=() unit_type=() unit_installs=()
+
+fail() {
+  ws_die "$*"
+}
+
+# --- site resolution ------------------------------------------------------
+
+in_sites_group() {
+  local groups
+  groups=$(id -nG "$1" 2>/dev/null) || return 1
+  [[ " $groups " == *" $WS_GROUP "* ]]
+}
+
+resolve_site() {
+  local requested=$1 check_only=$2
+  if ((EUID == 0)) && [[ -n ${SUDO_USER-} ]] && in_sites_group "$SUDO_USER"; then
+    site=$SUDO_USER
+    [[ -z $requested || $requested == "$site" ]] ||
+      fail "a site can only install its own units"
+  else
+    [[ -n $requested ]] || fail "--site is required unless called through sudo by a site"
+    ((EUID == 0 || check_only)) || fail "installing units needs root"
+    site=$requested
+  fi
+  ws_valid_site "$site" || fail "invalid site name: $site"
+  site_root=$WS_SITES_ROOT/$site
+
+  if ((EUID == 0)); then
+    local home
+    home=$(getent passwd "$site" | cut -d: -f6) || fail "no such user: $site"
+    [[ $home == "$site_root" ]] || fail "$site's home is not $site_root"
+    in_sites_group "$site" || fail "$site is not in the $WS_GROUP group"
+  fi
+}
+
+# --- collecting -----------------------------------------------------------
+
+# Copy the unit files of DIR into the private staging directory. As root,
+# every read runs as the site user, so symlinks or races cannot make root read
+# files the site could not read itself.
+collect_units() {
+  local dir=$1 entry type name count=0
+  local -a as_site=()
+  ((EUID == 0)) && as_site=(timeout 10 runuser -u "$site" --)
+
+  "${as_site[@]}" find "$dir" -mindepth 1 -maxdepth 1 -printf '%y %f\0' \
+    >"$staging/.list" || fail "cannot list $dir"
+  while IFS= read -r -d '' entry; do
+    type=${entry%% *}
+    name=${entry#* }
+    [[ $type == f ]] || fail "$name: not a regular file"
+    [[ $name =~ ^site-${site}-[a-z0-9]+\.(service|socket|timer)$ ]] ||
+      fail "$name: unit names must look like site-$site-<role>.{service,socket,timer}"
+    "${as_site[@]}" head -c $((MAX_UNIT_BYTES + 1)) -- "$dir/$name" \
+      >"$staging/$name" || fail "cannot read $dir/$name"
+    (($(stat -c %s -- "$staging/$name") <= MAX_UNIT_BYTES)) || fail "$name: too large"
+    unit_kind[$name]=${name##*.}
+    count=$((count + 1))
+  done <"$staging/.list"
+  rm -f -- "$staging/.list"
+  ((count > 0)) || fail "no unit files in $dir"
+}
+
+# --- validation -----------------------------------------------------------
+
+one_of() {
+  local value=$1 allowed
+  shift
+  for allowed in "$@"; do
+    [[ $value == "$allowed" ]] && return 0
+  done
+  return 1
+}
+
+own_unit() {
+  [[ $1 =~ ^site-${site}-[a-z0-9]+\.(service|socket|timer)$ ]]
+}
+
+# Every unit in a dependency list is this site's own or a known system unit.
+# Before= is limited to own units so a site cannot reorder system boot.
+units_ok() {
+  local key=$1 value=$2 ref
+  local -a refs
+  read -r -a refs <<<"$value"
+  for ref in "${refs[@]}"; do
+    own_unit "$ref" && continue
+    [[ $key != Before && $SYSTEM_UNITS == *[[:space:]]"$ref"[[:space:]]* ]] && continue
+    return 1
+  done
+}
+
+# The "+", "!" and "!!" prefixes run a command with full privileges.
+exec_ok() {
+  local prefix_re='^[-@:+!|]*'
+  [[ $1 =~ $prefix_re ]]
+  [[ ${BASH_REMATCH[0]} != *[+!]* ]]
+}
+
+path_under() {
+  local path=$1 root=$2
+  [[ $path == "$root" || $path == "$root"/* ]] && [[ /$path/ != */../* ]]
+}
+
+check_directive() {
+  local section=$1 key=$2 value=$3
+  case "$section.$key" in
+    Unit.Description | Unit.Documentation | Unit.StopWhenUnneeded | \
+      Unit.RefuseManualStart | Unit.RefuseManualStop | Unit.CollectMode | \
+      Unit.StartLimitIntervalSec | Unit.StartLimitBurst)
+      return 0 ;;
+    Unit.After | Unit.Before | Unit.Requires | Unit.Requisite | Unit.Wants | \
+      Unit.BindsTo | Unit.PartOf | Install.WantedBy | Install.Also)
+      units_ok "$key" "$value" ;;
+
+    Service.Type) one_of "$value" simple exec notify oneshot ;;
+    Service.User | Service.Group) [[ $value == "$site" ]] ;;
+    Service.Slice) [[ $value == "site-$site.slice" ]] ;;
+    Service.RuntimeDirectory) [[ $value == "site-$site" ]] ;;
+    Service.WorkingDirectory) path_under "${value#-}" "$site_root" ;;
+    Service.EnvironmentFile) [[ ${value#-} == "$site_root/shared/.env" ]] ;;
+    Service.ExecStart | Service.ExecStartPre | Service.ExecStartPost | \
+      Service.ExecCondition | Service.ExecReload | Service.ExecStop | \
+      Service.ExecStopPost)
+      exec_ok "$value" ;;
+    Service.StandardInput | Service.StandardOutput | Service.StandardError)
+      one_of "$value" null journal inherit ;;
+    Service.Nice | Service.OOMScoreAdjust) [[ $value =~ ^[0-9]+$ ]] ;;
+    Service.IOSchedulingClass) one_of "$value" best-effort idle ;;
+    Service.Protect* | Service.Private* | Service.Restrict* | \
+      Service.NoNewPrivileges | Service.LockPersonality | \
+      Service.MemoryDenyWriteExecute | Service.RemoveIPC | \
+      Service.CapabilityBoundingSet | Service.SystemCallArchitectures | \
+      Service.SystemCallFilter | Service.SystemCallErrorNumber | \
+      Service.ReadWritePaths | Service.ReadOnlyPaths | \
+      Service.InaccessiblePaths | Service.IPAddressAllow | \
+      Service.IPAddressDeny | Service.DevicePolicy | Service.UMask | \
+      Service.Environment | Service.UnsetEnvironment | Service.Restart | \
+      Service.RestartSec | Service.RestartSteps | Service.RestartMaxDelaySec | \
+      Service.TimeoutSec | Service.TimeoutStartSec | Service.TimeoutStopSec | \
+      Service.TimeoutAbortSec | Service.RuntimeMaxSec | Service.WatchdogSec | \
+      Service.KillMode | Service.KillSignal | Service.FinalKillSignal | \
+      Service.RestartKillSignal | Service.SendSIGKILL | Service.SendSIGHUP | \
+      Service.SuccessExitStatus | Service.RestartPreventExitStatus | \
+      Service.RestartForceExitStatus | Service.RemainAfterExit | \
+      Service.NotifyAccess | Service.OOMPolicy | Service.SyslogIdentifier | \
+      Service.LogLevelMax | Service.RuntimeDirectoryMode | \
+      Service.RuntimeDirectoryPreserve | Service.TasksMax | \
+      Service.MemoryAccounting | Service.MemoryHigh | Service.MemoryMax | \
+      Service.MemorySwapMax | Service.CPUAccounting | Service.CPUQuota | \
+      Service.CPUWeight | Service.IOWeight | Service.IOSchedulingPriority)
+      return 0 ;;
+
+    Socket.ListenStream) [[ $value == "$WS_RUN/$site.sock" ]] ;;
+    Socket.SocketUser) [[ $value == "$site" ]] ;;
+    Socket.SocketGroup) [[ $value == "$WS_WEB_GROUP" ]] ;;
+    Socket.Accept) one_of "$value" no false ;;
+    Socket.Service | Timer.Unit) own_unit "$value" && [[ $value == *.service ]] ;;
+    Socket.SocketMode | Socket.Backlog | Socket.RemoveOnStop | \
+      Socket.FileDescriptorName | Socket.MaxConnections | \
+      Socket.MaxConnectionsPerSource | Socket.TriggerLimitIntervalSec | \
+      Socket.TriggerLimitBurst | Socket.PollLimitIntervalSec | \
+      Socket.PollLimitBurst)
+      return 0 ;;
+
+    Timer.OnCalendar | Timer.OnActiveSec | Timer.OnBootSec | \
+      Timer.OnStartupSec | Timer.OnUnitActiveSec | Timer.OnUnitInactiveSec | \
+      Timer.RandomizedDelaySec | Timer.RandomizedOffsetSec | \
+      Timer.FixedRandomDelay | Timer.AccuracySec | Timer.Persistent | \
+      Timer.RemainAfterElapse)
+      return 0 ;;
+
+    *) return 2 ;;
+  esac
+}
+
+validate_unit() {
+  local name=$1 file=$staging/$1 kind=${unit_kind[$1]}
+  local raw line="" section="" key value n=0 rc where
+  local has_user=0 has_group=0
+  local main_section=${kind^}
+
+  if LC_ALL=C grep -q '[[:cntrl:]]' < <(LC_ALL=C tr -d '\t\n' <"$file"); then
+    fail "$name: contains control characters"
+  fi
+
+  while IFS= read -r raw || [[ -n $raw ]]; do
+    n=$((n + 1))
+    where="$name:$n"
+    raw=${raw#"${raw%%[![:space:]]*}"}
+    raw=${raw%"${raw##*[![:space:]]}"}
+    if [[ -n $line && ($raw == '#'* || $raw == ';'*) ]]; then
+      fail "$where: comment inside a continued line"
+    fi
+    if [[ $raw == *\\ ]]; then
+      line+="${raw%\\} "
+      continue
+    fi
+    line+=$raw
+    [[ -z $line || $line == '#'* || $line == ';'* ]] && {
+      line=""
+      continue
+    }
+
+    if [[ $line =~ ^\[([A-Za-z][A-Za-z-]*)\]$ ]]; then
+      section=${BASH_REMATCH[1]}
+      one_of "$section" Unit Install "$main_section" ||
+        fail "$where: section [$section] is not allowed in a .$kind unit"
+    elif [[ $line =~ ^([A-Za-z][A-Za-z0-9]*)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+      key=${BASH_REMATCH[1]}
+      value=${BASH_REMATCH[2]}
+      [[ -n $section ]] || fail "$where: $key= outside a section"
+      rc=0
+      check_directive "$section" "$key" "$value" || rc=$?
+      ((rc != 2)) || fail "$where: $key= is not allowed in [$section]"
+      ((rc == 0)) || fail "$where: $key=$value is not allowed"
+      case "$section.$key" in
+        Service.User) has_user=1 ;;
+        Service.Group) has_group=1 ;;
+        Service.Type) unit_type[$name]=$value ;;
+      esac
+      [[ $section == Install ]] && unit_installs[$name]=1
+    else
+      fail "$where: cannot parse: $line"
+    fi
+    line=""
+  done <"$file"
+  [[ -z $line ]] || fail "$name: ends inside a continued line"
+
+  if [[ $kind == service ]]; then
+    ((has_user && has_group)) || fail "$name: must set User=$site and Group=$site"
+  fi
+}
+
+# --- installing -----------------------------------------------------------
+
+install_units() {
+  local name path
+  local -a changed=() stale=() enable=() restart=() start=() running=()
+
+  for name in "${!unit_kind[@]}"; do
+    if ! cmp -s -- "$staging/$name" "$UNIT_DIR/$name"; then
+      install -m 0644 -o root -g root -- "$staging/$name" "$UNIT_DIR/$name"
+      changed+=("$name")
+    fi
+  done
+
+  for path in "$UNIT_DIR"/site-"$site"-*.{service,socket,timer}; do
+    [[ -e $path ]] || continue
+    name=${path##*/}
+    [[ -n ${unit_kind[$name]-} ]] || stale+=("$name")
+  done
+  if ((${#stale[@]})); then
+    ws_log "removing stale units: ${stale[*]}"
+    systemctl disable --now --quiet -- "${stale[@]}" ||
+      ws_warn "could not stop all stale units"
+    for name in "${stale[@]}"; do
+      rm -f -- "${UNIT_DIR:?}/$name"
+    done
+  fi
+
+  systemctl daemon-reload
+
+  for name in "${!unit_kind[@]}"; do
+    [[ -n ${unit_installs[$name]-} ]] && enable+=("$name")
+    case ${unit_kind[$name]} in
+      socket | timer)
+        if [[ " ${changed[*]} " == *" $name "* ]]; then
+          restart+=("$name")
+        else
+          start+=("$name")
+        fi
+        ;;
+      service)
+        [[ ${unit_type[$name]-simple} == oneshot ]] || running+=("$name")
+        ;;
+    esac
+  done
+
+  ((${#enable[@]} == 0)) || systemctl enable --quiet -- "${enable[@]}"
+  ((${#restart[@]} == 0)) || systemctl restart -- "${restart[@]}"
+  ((${#start[@]} == 0)) || systemctl start -- "${start[@]}"
+  # One transaction, so units that depend on each other restart only once.
+  # Services that are asleep stay asleep and start the new code on demand.
+  ((${#running[@]} == 0)) || systemctl try-restart -- "${running[@]}"
+
+  ws_log "$site: ${#unit_kind[@]} units installed (${#changed[@]} changed, ${#stale[@]} removed)"
+}
+
+main() {
+  local check_only=0 requested="" dir=""
+  while (($#)); do
+    case $1 in
+      --check) check_only=1 ;;
+      --site)
+        (($# >= 2)) || fail "--site needs a value"
+        requested=$2
+        shift
+        ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      -*) fail "unknown option: $1" ;;
+      *)
+        [[ -z $dir ]] || fail "only one directory may be given"
+        dir=$1
+        ;;
+    esac
+    shift
+  done
+  [[ -n $dir ]] || {
+    usage >&2
+    return 2
+  }
+
+  resolve_site "$requested" "$check_only"
+  staging=$(mktemp -d)
+  trap 'rm -rf -- "$staging"' EXIT
+
+  collect_units "$dir"
+  local name
+  for name in "${!unit_kind[@]}"; do
+    validate_unit "$name"
+  done
+
+  if ((check_only)); then
+    ws_log "$site: ${#unit_kind[@]} units valid"
+  else
+    install_units
+  fi
+}
+
+main "$@"

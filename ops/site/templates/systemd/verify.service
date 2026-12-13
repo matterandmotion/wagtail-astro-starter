@@ -1,0 +1,49 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+#
+# Re-serialises every entry and repairs snapshot drift. The host-wide lock
+# (shared with the database backup) runs one heavy nightly job at a time.
+[Unit]
+Description=@SITE@ backend: nightly snapshot verification
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@SITE@
+Group=@SITE@
+Slice=site-@SITE@.slice
+WorkingDirectory=@SITE_ROOT@/current/backend
+Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=@SITE_ROOT@/shared/.env
+ExecStart=/usr/bin/flock @NIGHTLY_LOCK@ @SITE_ROOT@/current/backend/.venv/bin/python manage.py verify_snapshots
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=@TASK_MEMORY_HIGH@
+MemoryMax=@TASK_MEMORY_MAX@
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: cffi/ctypes callbacks need writable+executable pages.
+RemoveIPC=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

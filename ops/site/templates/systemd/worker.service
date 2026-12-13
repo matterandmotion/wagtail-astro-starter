@@ -1,0 +1,51 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+#
+# Started with the web service (its Wants=) and stopped or restarted with it
+# (PartOf=). Tasks queued while the backend is asleep are picked up by the
+# publish timer's batch run.
+[Unit]
+Description=@SITE@ backend: task worker (runs while the web service runs)
+After=site-@SITE@-web.service
+PartOf=site-@SITE@-web.service
+
+[Service]
+Type=exec
+User=@SITE@
+Group=@SITE@
+Slice=site-@SITE@.slice
+WorkingDirectory=@SITE_ROOT@/current/backend
+Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=@SITE_ROOT@/shared/.env
+ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py db_worker --queue-name *
+# db_worker finishes the task in hand on SIGTERM.
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=5
+MemoryHigh=@TASK_MEMORY_HIGH@
+MemoryMax=@TASK_MEMORY_MAX@
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: cffi/ctypes callbacks need writable+executable pages.
+RemoveIPC=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

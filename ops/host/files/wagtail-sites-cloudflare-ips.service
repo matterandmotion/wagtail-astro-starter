@@ -1,0 +1,25 @@
+# Installed by ops/host/bootstrap.sh.
+[Unit]
+Description=Refresh Cloudflare IP ranges (firewall and Nginx real IP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@WS_LIB@/host/cloudflare-ips.sh
+# Root, because it loads firewall rules and reloads Nginx; confined otherwise.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

@@ -1,0 +1,271 @@
+# Backend operations
+
+Scripts and templates for running many Wagtail backends (30–50+) on one
+Ubuntu 26.04 LTS VPS: native systemd and uv (no containers), one Nginx, one
+PostgreSQL 18, Cloudflare in front. Backends start on the first request and
+stop after a period of inactivity, so idle sites cost almost nothing.
+
+```
+ops/
+├── host/                     once per VPS (root)
+│   ├── bootstrap.sh          packages, PostgreSQL, uv + Python, firewall, Nginx, sshd, sudoers
+│   ├── install-site-units    root helper: validates and installs one site's systemd units
+│   ├── cloudflare-ips.sh     daily: Cloudflare ranges into nftables and Nginx real-IP
+│   ├── backup.sh             nightly: pg_dump of every site, copied off-site with rclone
+│   ├── backup.env.example    backup settings (becomes /etc/wagtail-sites/backup.env)
+│   ├── distro/ubuntu.sh      everything distribution-specific
+│   └── files/                configs bootstrap.sh installs (nftables, sshd, sudoers, units, ...)
+├── site/
+│   ├── provision.sh          once per site (root): user, database, directories, env, keys, Nginx
+│   ├── deploy.sh             every deploy (site user, via SSH): build, migrate, switch, roll back
+│   └── templates/            per-site systemd units and Nginx server block
+├── lib/common.sh             shared helpers and paths
+└── tests/run.sh              offline tests (the unit validator, deploy and rollback)
+```
+
+## How it fits together
+
+```
+Cloudflare ──443──> Nginx ──unix socket──> site-X-proxy.socket   (always listening)
+                     │                        │ first connection starts
+                     │ /static/ from disk     ▼
+                     │                     site-X-proxy.service  systemd-socket-proxyd, exits when idle
+                     │                        │ requires
+                     │                        ▼
+                     │                     site-X-web.service    gunicorn (1 worker × 4 threads)
+                     │                        │ wants                StopWhenUnneeded: stops with the proxy
+                     │                        ▼
+                     │                     site-X-worker.service db_worker (django-tasks), follows web
+timers (always):     site-X-publish  every 5 min  publish_scheduled, then db_worker --batch
+                     site-X-sync     every 2 min  sync_deployments
+                     site-X-verify   nightly      verify_snapshots (one site at a time)
+```
+
+Each site has a Linux user, a PostgreSQL role and a database, all with the
+site's name (lowercase letters, digits and `_`, starting with a letter).
+PostgreSQL only listens on its unix socket and authenticates by peer, so a
+site has no database password and can reach only its own database.
+
+On disk (`X` is the site):
+
+| Path | What |
+|---|---|
+| `/srv/sites/X/releases/<sha>/` | one directory per deployed commit (`backend/`, `ops/`, `backend/.venv`) |
+| `/srv/sites/X/current`, `previous` | symlinks to the live and the previous release |
+| `/srv/sites/X/shared/.env` | the site's production environment (mode 600) |
+| `/srv/sites/X/repo.git` | bare clone the deploys fetch into |
+| `/srv/sites/X/deploys.log` | every release that went live, newest last |
+| `/etc/wagtail-sites/sites/X.conf` | root-owned site settings (domain, certificate, memory, idle timeout) |
+| `/etc/ssh/authorized_keys.d/X` | root-owned key that may run `deploy.sh`, nothing else |
+| `/usr/local/lib/wagtail-sites/` | the host kit: `deploy.sh`, `install-site-units`, ... |
+| `/opt/wagtail-sites/python/` | the Python interpreters (installed by uv, read-only for sites) |
+
+The systemd units are rendered from the templates of the release being
+deployed, so a change to `ops/site/templates/systemd/` reaches a site with
+its next deploy. The root helper only installs units that pass its allowlist
+(own user and group, own paths, no privilege-raising settings, no other
+units), so a site repository cannot gain root through its unit files.
+
+## Setting up a VPS
+
+On a fresh Ubuntu 26.04 LTS server, from a checkout of this repository:
+
+```sh
+sudo ops/host/bootstrap.sh
+```
+
+It is idempotent: run it again after pulling a newer starter to update the
+host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
+`3.14`, space-separated). Then:
+
+1. Fill in `/etc/wagtail-sites/backup.env` (an R2 bucket and a token limited
+   to it; encryption is recommended) and test it with
+   `systemctl start wagtail-sites-backup.service`. Until then the nightly
+   backup keeps local dumps only and its unit shows as failed.
+2. Check that SSH still works in a second session: the firewall allows SSH on
+   the ports `sshd -T` reports, and ports 80/443 only from Cloudflare.
+
+## Adding a site
+
+1. In Cloudflare, create the CMS hostname (for example `cms.example.com`) as a
+   proxied record pointing at the VPS, set SSL/TLS to **Full (strict)** and
+   create an **Origin CA certificate** for it. Save the certificate and key on
+   the VPS, the key with mode 600.
+2. Create a key pair for GitHub Actions on your workstation:
+   `ssh-keygen -t ed25519 -N '' -C 'github-actions deploy' -f deploy_key`.
+3. On the VPS, from a checkout of the site's repository (provision reads
+   `backend/.env.example`):
+
+   ```sh
+   sudo ops/site/provision.sh example_co \
+     --domain cms.example.com \
+     --repo git@github.com:example/example-co.git \
+     --deploy-key deploy_key.pub \
+     --tls-cert /etc/ssl/wagtail-sites/example_co.pem \
+     --tls-key /etc/ssl/wagtail-sites/example_co.key
+   ```
+
+   It is safe to re-run, for example with `--deploy-key` or the certificate
+   later. It prints what is left to do, including the GitHub settings.
+4. Add the printed read-only key to the repository as a **deploy key**
+   (read access only). The VPS fetches the code with it.
+5. Fill in the values provision could not know in
+   `/srv/sites/X/shared/.env` (R2, `FRONTEND_URL`, Cloudflare build settings,
+   ...). Production refuses to start while a required value is empty.
+6. In the GitHub repository: variables `DEPLOY_HOST` (the VPS),
+   `DEPLOY_USER` (the site name) and, if SSH is not on port 22,
+   `DEPLOY_PORT`; an environment named `production` with the secrets
+   `DEPLOY_SSH_KEY` (the private `deploy_key`) and `DEPLOY_KNOWN_HOSTS` (the
+   host key line provision printed, with the host name in front; write
+   `[host]:port` for a port other than 22).
+7. Deploy (next section), then create the first admin user:
+
+   ```sh
+   sudo systemd-run --quiet --wait --pty --uid=X --gid=X --slice=site-X.slice \
+     --working-directory=/srv/sites/X/current/backend \
+     -p EnvironmentFile=/srv/sites/X/shared/.env \
+     /srv/sites/X/current/backend/.venv/bin/python manage.py createsuperuser
+   ```
+
+   The same command runs any other management command with the site's
+   environment.
+
+## Deploying
+
+Push a tag `v*` or run the **Deploy backend** workflow with a ref. The
+workflow connects as the site user with the Actions key; the key's forced
+command runs `deploy.sh`, which accepts only `deploy <ref>`, `rollback` and
+`status`. By hand, with a key installed for the site:
+
+```sh
+ssh X@vps.example.com deploy v1.4.0
+ssh X@vps.example.com rollback
+ssh X@vps.example.com status
+```
+
+A deploy fetches the repository, then for the commit:
+
+1. extracts `backend/` and `ops/` into `releases/<sha>`, runs
+   `uv sync --locked --no-dev` and precompiles the bytecode;
+2. runs `check --deploy`, `migrate`, `collectstatic` and `rebuild_snapshots`
+   (which triggers a frontend build only if the published content changed);
+3. renders and validates the systemd units;
+4. switches `current` atomically, installs the units, restarts the backend and
+   polls `/healthz` through the site's socket (up to 60 s);
+5. records the release in `deploys.log` and prunes releases beyond
+   `KEEP_RELEASES` (the live and previous ones are always kept).
+
+If any step fails, the deploy rolls back what it changed: before the switch
+nothing is live yet, after it the previous release, its units and its
+snapshots come back and are health-checked. A dropped SSH connection does not
+interrupt a deploy; the log is in the journal either way. One deploy per site
+runs at a time.
+
+`rollback` swaps `current` and `previous` (running it twice returns to where
+you started). Redeploying the live ref applies changed site settings and
+restarts the backend without touching the code or the database.
+
+**Migrations are not rolled back.** A rollback runs the previous code against
+the migrated database, so every migration must keep working with the code
+before it (expand/contract):
+
+- add columns as nullable or with a database default, and tables freely;
+- rename or retype in steps: add the new field, write both, backfill, switch
+  reads, and drop the old field in a later release;
+- remove a field from the code one release before its migration drops the
+  column;
+- keep data migrations reversible in effect: the previous release must still
+  understand the rows they write.
+
+## Day to day
+
+- Logs: `journalctl -u site-X-web -u site-X-worker`, deploys
+  `journalctl -t site-X-deploy`, timers `journalctl -u site-X-publish`.
+- State: `systemctl list-units 'site-X-*'`, failures across the host:
+  `systemctl --failed`.
+- After editing `shared/.env`: `sudo systemctl try-restart site-X-web`
+  (restarts the worker too; an idle site reads the file on its next start).
+- Memory limits and the idle timeout live in `/etc/wagtail-sites/sites/X.conf`
+  (`WEB_MEMORY_HIGH/MAX`, `TASK_MEMORY_HIGH/MAX`, `IDLE_TIMEOUT`, default 15
+  minutes) and apply with the next deploy, including a redeploy of the live
+  ref. Domain and certificate changes apply when `provision.sh` runs again.
+- Removing a site: `systemctl disable --now site-X-proxy.socket
+  site-X-publish.timer site-X-sync.timer site-X-verify.timer`, then
+  `systemctl stop 'site-X-*'`, delete `/etc/systemd/system/site-X-*` and run
+  `systemctl daemon-reload`. Then remove its Nginx site,
+  `/etc/ssh/authorized_keys.d/X`, `/etc/wagtail-sites/sites/X.conf`, the
+  database and role, the user and `/srv/sites/X`. Keep the last dump.
+
+## Capacity
+
+Measured on the test host: a running site (web and worker) uses about 250 MB;
+a cold start takes a little over a second; each `publish` run costs about
+2.7 s of CPU (two Django start-ups), `sync` 1.3 s, `verify` 1.4 s. With 50
+sites the timers alone keep roughly one core busy on average, whatever the
+traffic. Sites are spread over the timer windows by a fixed per-site offset.
+
+All backends share `site.slice`, capped at 70% of RAM (pressure from 65%), so
+PostgreSQL, Nginx and SSH keep headroom; each site has its own limits on top.
+PostgreSQL is tuned for a 16 GB host in `host/files/postgresql.conf` (400
+connections, 20 per site role).
+
+## Backups and restore
+
+`wagtail-sites-backup.timer` runs nightly (02:00 plus a random delay) and
+never at the same time as a snapshot verification. It writes
+`pg_dump --format=custom` per site database plus the roles (without
+passwords) to `/var/backups/wagtail-sites`, keeps `BACKUP_KEEP_DAYS` days
+there and copies new files to `BACKUP_REMOTE/<host>/`. The copy never deletes
+or overwrites remote files: expire them with a lifecycle rule on the bucket.
+Media lives in R2 and is not part of these backups.
+
+To restore site `X` from a dump:
+
+```sh
+sudo systemctl stop site-X-proxy.socket site-X-publish.timer site-X-sync.timer site-X-verify.timer
+sudo systemctl stop site-X-proxy.service site-X-web.service site-X-worker.service
+sudo -u postgres pg_restore --clean --if-exists --no-owner --role=X --exit-on-error \
+  -d X /var/backups/wagtail-sites/X/X-<timestamp>.dump
+sudo systemctl start site-X-proxy.socket site-X-publish.timer site-X-sync.timer site-X-verify.timer
+```
+
+Then run `rebuild_snapshots` with the command from "Adding a site" so the
+frontend gets the restored content. If the dump is older than the live
+release's migrations, deploy the release that matches the dump first, or run
+`migrate`. To fetch a dump from R2, use `rclone copy` with the same remote
+(and the crypt passphrase, if you set one).
+
+## Security model, briefly
+
+- Sites are isolated from each other by user: homes are `0750`, the
+  environment file `0600`, each database only accepts its own role.
+- A site user can run exactly one command as root, `install-site-units`,
+  which installs only that site's validated units. Its SSH key can run only
+  `deploy.sh` (no shell, no forwarding, no TTY).
+- Every unit runs with a strict sandbox (read-only system, private `/tmp`, no
+  capabilities, system-call filter); `systemd-analyze security` rates the
+  backend units around 1.5.
+- Only Cloudflare reaches ports 80/443, and Nginx logs the visitor address
+  from `CF-Connecting-IP`. Unknown host names get no certificate.
+
+Further hardening worth considering: Cloudflare **Authenticated Origin
+Pulls** (Nginx then also rejects requests that do not come from your
+Cloudflare zone), and alerting on `systemctl --failed` or on missed backups.
+
+## Updates
+
+- Ubuntu security updates install themselves (unattended-upgrades).
+- PostgreSQL comes from the PGDG repository and is upgraded by hand
+  (`apt upgrade`), because it restarts the server for every site.
+- uv, Python and the host kit: pull the starter and run `bootstrap.sh`
+  again. New Python patch releases reach a site at its next restart.
+- `deploy.sh` and `install-site-units` are host copies: update them with
+  `bootstrap.sh`, not by deploying a site.
+
+## Testing the kit
+
+`bash ops/tests/run.sh` runs offline as a normal user and covers the unit
+validator (every rejection rule) and `deploy.sh` with stand-ins for uv,
+systemd and the health check: deploys, every failure and its rollback,
+manual rollback, pruning and the forced-command parsing. CI runs it together
+with ShellCheck.

@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to commit SHAs (Dependabot keeps them current).
+jobs:
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No tracked symlinks, env files or files over 5 MB
+        run: bash .github/scripts/check-hygiene.sh
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python comes from backend/.python-version (uv downloads it).
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          cache-python: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run python manage.py check --fail-level WARNING
+      - run: uv run python manage.py makemigrations --check --dry-run
+      - run: uv run pytest
+      - name: Regenerate the contract fixtures from the demo content
+        run: |
+          uv run python manage.py migrate --noinput
+          uv run python manage.py seed_demo
+          uv run python manage.py export_contract_fixtures
+      - name: Fixtures are committed and current
+        working-directory: .
+        run: |
+          git diff --exit-code -- contract/fixtures
+          untracked=$(git ls-files --others --exclude-standard -- contract/fixtures)
+          if [ -n "$untracked" ]; then
+            echo "::error::contract fixtures are not committed: $untracked"
+            exit 1
+          fi
+      - name: Upload the fixtures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-fixtures
+          path: contract/fixtures/
+          if-no-files-found: error
+          retention-days: 14
+
+  seo-package:
+    name: SEO package (Python ${{ matrix.python }}, Wagtail ${{ matrix.wagtail.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+        wagtail:
+          - id: lts
+            name: 7.4 LTS
+            spec: wagtail>=7.4,<7.5
+          - id: latest
+            name: latest
+            spec: wagtail
+    defaults:
+      run:
+        working-directory: packages/wagtail-headless-seo
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      # Fail if uv.lock is stale; --with only overlays the Wagtail under test.
+      UV_LOCKED: "1"
+      WAGTAIL_SPEC: ${{ matrix.wagtail.spec }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            packages/wagtail-headless-seo/pyproject.toml
+            packages/wagtail-headless-seo/uv.lock
+          cache-suffix: py${{ matrix.python }}-wagtail-${{ matrix.wagtail.id }}
+          cache-python: true
+      - run: uv run --with "$WAGTAIL_SPEC" ruff check .
+      - run: uv run --with "$WAGTAIL_SPEC" ruff format --check .
+      - run: uv run --with "$WAGTAIL_SPEC" pytest
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm's version comes from "packageManager" in frontend/package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build:mock
+      - run: pnpm contract:check
+
+  ops:
+    name: Ops scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHELLCHECK_VERSION: v0.12.0
+      SHELLCHECK_SHA256: 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Pinned rather than the runner's copy, so new checks arrive deliberately.
+      - name: Install ShellCheck
+        run: |
+          archive="shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.gz"
+          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/$archive"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --quiet -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
+      - name: ShellCheck
+        run: |
+          mapfile -t scripts < <(git ls-files -- 'ops/*.sh' '.github/*.sh' ops/host/install-site-units)
+          shellcheck --version
+          shellcheck --external-sources "${scripts[@]}"
+      - name: Ops tests (unit validator, deploy and rollback with stand-ins)
+        run: bash ops/tests/run.sh

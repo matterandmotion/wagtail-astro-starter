@@ -1,0 +1,58 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+#
+# Started on demand by site-@SITE@-proxy.service and stopped when that exits.
+# Runs the venv directly (not `uv run`) so nothing writes to the read-only
+# release or needs uv's cache at runtime; deploy.sh precompiles bytecode.
+[Unit]
+Description=@SITE@ backend: Wagtail (gunicorn)
+After=network.target postgresql.service
+Wants=site-@SITE@-worker.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+User=@SITE@
+Group=@SITE@
+Slice=site-@SITE@.slice
+WorkingDirectory=@SITE_ROOT@/current/backend
+Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=@SITE_ROOT@/shared/.env
+RuntimeDirectory=site-@SITE@
+ExecStart=@SITE_ROOT@/current/backend/.venv/bin/gunicorn config.wsgi:application \
+    --bind unix:/run/site-@SITE@/gunicorn.sock \
+    --worker-class gthread --workers 1 --threads 4 \
+    --max-requests 2000 --max-requests-jitter 200 \
+    --worker-tmp-dir /run/site-@SITE@ \
+    --no-control-socket
+KillMode=mixed
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=2
+MemoryHigh=@WEB_MEMORY_HIGH@
+MemoryMax=@WEB_MEMORY_MAX@
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: cffi/ctypes callbacks need writable+executable pages.
+RemoveIPC=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

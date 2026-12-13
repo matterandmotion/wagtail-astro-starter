@@ -1,0 +1,4 @@
+# Installed by ops/host/bootstrap.sh as /etc/sudoers.d/wagtail-sites.
+# Site users may install their own systemd units through the validating
+# helper (it takes the site from SUDO_USER), and nothing else.
+%@WS_GROUP@ ALL=(root) NOPASSWD: @WS_LIB@/host/install-site-units
