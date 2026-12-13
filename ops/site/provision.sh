@@ -172,6 +172,7 @@ write_env() {
     [DATABASE_PASSWORD]=""
     [SECRET_KEY]=$(random_secret)
     [HEADLESS_BUILD_TOKEN]=$(random_secret)
+    [HEADLESS_PREVIEW_TOKEN]=$(random_secret)
     [FORMS_SIGNING_SECRET]=$(random_secret)
   )
   for key in "${!values[@]}"; do
@@ -190,7 +191,7 @@ write_env() {
   if ((${#review[@]})); then
     todo+=("fill in or review in $env_file: $(printf '%s\n' "${review[@]}" | sort | paste -sd ' ' -)")
   fi
-  todo+=("copy HEADLESS_BUILD_TOKEN and FORMS_SIGNING_SECRET from $env_file to the frontend's Cloudflare settings")
+  todo+=("copy from $env_file to the frontend's Cloudflare settings: HEADLESS_BUILD_TOKEN (as CMS_BUILD_TOKEN), HEADLESS_PREVIEW_TOKEN (as CMS_PREVIEW_TOKEN) and FORMS_SIGNING_SECRET")
 }
 
 create_database() {

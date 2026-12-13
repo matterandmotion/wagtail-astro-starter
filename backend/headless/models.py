@@ -116,6 +116,10 @@ class Deployment(models.Model):
     build_uuid = models.UUIDField(null=True, blank=True)
     build_outcome = models.CharField(max_length=32, blank=True)
     message = models.TextField(blank=True)
+    # Until then the task queue holds the next check of this build
+    # (headless.builds.follow_deployment); the tick timer checks only the
+    # builds nobody follows.
+    followed_until = models.DateTimeField(null=True, blank=True, editable=False)
     # Paths of entries added, changed or removed since the previous deployment
     # was triggered; announced through IndexNow after a successful build.
     changed_paths = models.JSONField(default=list, blank=True)

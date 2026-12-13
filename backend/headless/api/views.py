@@ -79,7 +79,7 @@ def _snapshot_payload(key: str):
     return snapshot.payload
 
 
-@api_view(methods=("GET",))
+@api_view(methods=("GET",), allow_preview_token=True)
 def globals_view(request):
     return json_response(_snapshot_payload(GLOBALS_KEY))
 
@@ -89,7 +89,7 @@ def redirects(request):
     return json_response(_snapshot_payload(REDIRECTS_KEY))
 
 
-@api_view(methods=("GET",))
+@api_view(methods=("GET",), allow_preview_token=True)
 def preview(request):
     content_type = request.GET.get("content_type", "")
     token = request.GET.get("token", "")

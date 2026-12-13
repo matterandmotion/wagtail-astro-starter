@@ -6,7 +6,7 @@ from headless.hashing import content_hash
 from headless.snapshots import full_rebuild_token
 from pages.models import StandardPage
 
-from .conftest import TOKEN, standard_page
+from .conftest import PREVIEW_TOKEN, TOKEN, standard_page
 
 pytestmark = pytest.mark.django_db
 
@@ -31,10 +31,34 @@ class TestAuth:
         client = Client(headers={"Authorization": f"Basic {TOKEN}"})
         assert client.get(BASE + "manifest").status_code == 401
 
-    def test_everything_is_rejected_when_no_token_is_configured(self, home, settings):
+    @pytest.mark.parametrize("endpoint", READ_ENDPOINTS)
+    def test_everything_is_rejected_when_no_token_is_configured(self, home, settings, endpoint):
         settings.HEADLESS_BUILD_TOKEN = ""
+        settings.HEADLESS_PREVIEW_TOKEN = ""
         client = Client(headers={"Authorization": "Bearer "})
-        assert client.get(BASE + "manifest").status_code == 401
+        assert client.get(BASE + endpoint).status_code == 401
+
+    @pytest.mark.parametrize(("endpoint", "status"), [("globals", 200), ("preview?x=1", 400)])
+    def test_the_preview_token_opens_preview_and_globals(self, home, endpoint, status):
+        client = Client(headers={"Authorization": f"Bearer {PREVIEW_TOKEN}"})
+        assert client.get(BASE + endpoint).status_code == status
+
+    @pytest.mark.parametrize("endpoint", ["manifest", "entries?ids=page:3", "redirects"])
+    def test_the_preview_token_opens_nothing_else(self, home, endpoint):
+        client = Client(headers={"Authorization": f"Bearer {PREVIEW_TOKEN}"})
+        response = client.get(BASE + endpoint)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
+
+    @pytest.mark.parametrize("endpoint", ["globals", "preview?x=1"])
+    def test_the_build_token_opens_preview_and_globals_too(self, home, api, endpoint):
+        assert api.get(BASE + endpoint).status_code != 401
+
+    @pytest.mark.parametrize("header", ["Bearer ", "Bearer", ""])
+    def test_an_unset_preview_token_never_authenticates(self, home, settings, header):
+        settings.HEADLESS_PREVIEW_TOKEN = ""
+        client = Client(headers={"Authorization": header})
+        assert client.get(BASE + "globals").status_code == 401
 
     def test_only_get_is_allowed(self, home, api):
         response = api.post(BASE + "manifest")

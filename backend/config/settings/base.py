@@ -170,6 +170,9 @@ WAGTAIL_HEADLESS_SEO = {
 }
 
 HEADLESS_BUILD_TOKEN = env("HEADLESS_BUILD_TOKEN")
+# Optional, accepted only by the preview and globals endpoints: the frontend
+# Worker needs those at runtime and so never holds the build token.
+HEADLESS_PREVIEW_TOKEN = env("HEADLESS_PREVIEW_TOKEN")
 FORMS_SIGNING_SECRET = env("FORMS_SIGNING_SECRET")
 CLOUDFLARE_DEPLOY_HOOK_URL = env("CLOUDFLARE_DEPLOY_HOOK_URL")
 CLOUDFLARE_ACCOUNT_ID = env("CLOUDFLARE_ACCOUNT_ID")

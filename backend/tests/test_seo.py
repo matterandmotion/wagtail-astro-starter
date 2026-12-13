@@ -57,7 +57,7 @@ class TestPageSeo:
 
         seo = serialize_entry(home.specific)["seo"]
 
-        assert seo["title"] == "Home | My website"
+        assert seo["title"] == "My website"  # no home title template: the site name alone
         assert seo["canonical"] == "https://www.example.com/"
         assert seo["og"]["image"] == {
             "id": hero.pk,

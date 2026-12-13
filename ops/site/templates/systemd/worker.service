@@ -2,8 +2,8 @@
 # in the site repository, not this file.
 #
 # Started with the web service (its Wants=) and stopped or restarted with it
-# (PartOf=). Tasks queued while the backend is asleep are picked up by the
-# publish timer's batch run.
+# (PartOf=). Tasks queued while the backend is asleep are run by the tick
+# timer.
 [Unit]
 Description=@SITE@ backend: task worker (runs while the web service runs)
 After=site-@SITE@-web.service

@@ -86,13 +86,22 @@ def _seo_attr(page, name, default=""):
     return getattr(page, name, default) or default
 
 
+def title_template(page, *, site, seo_settings):
+    """The template that builds the page's title when it has no ``seo_title``.
+
+    The home page defaults to the site name alone: its page title (usually
+    "Home") tells searchers nothing.
+    """
+    if page.pk is not None and page.pk == site.root_page_id:
+        return seo_settings.home_title_template or "{site_name}"
+    return seo_settings.title_template
+
+
 def resolve_title(page, *, site, seo_settings):
     """``seo_title`` as typed, else the page title through the site's title template."""
     if title := _seo_attr(page, "seo_title").strip():
         return title
-    template = seo_settings.title_template
-    if page.pk is not None and page.pk == site.root_page_id:
-        template = seo_settings.home_title_template or template
+    template = title_template(page, site=site, seo_settings=seo_settings)
     return render_title_template(
         template, page_title=page.title, site_name=site_name(site)
     ).strip()

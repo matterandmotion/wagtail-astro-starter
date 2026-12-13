@@ -151,7 +151,7 @@ nodes together in one `@graph`.
 
 | Value               | Resolution                                                                                         |
 | ------------------- | -------------------------------------------------------------------------------------------------- |
-| `title`             | `seo_title` as written; otherwise the page title in the site's title template. The home page uses the home title template when set. |
+| `title`             | `seo_title` as written; otherwise the page title in the site's title template. The home page uses the home title template, or the site name alone when that is blank. |
 | `description`       | `search_description` → `get_seo_description_fallback()` → the site's default description            |
 | `canonical`         | `canonical_url` (made absolute) → production URL + page path                                      |
 | `robots`            | `robots_index` and `robots_follow`                                                                 |
@@ -192,9 +192,9 @@ The callable takes `(image, *, alt=None)` and returns the same shape.
 Four site settings appear under **Settings** in the admin, next to each other:
 
 - **Search & social** (`SeoSettings`): title template (default
-  `{page_title} | {site_name}`), home title template, default description,
-  default share image, X handle and verification codes for Google, Bing and
-  Facebook.
+  `{page_title} | {site_name}`), home title template (default: the site name
+  alone), default description, default share image, X handle and verification
+  codes for Google, Bing and Facebook.
 - **Organization** (`OrganizationSettings`): schema.org type, names,
   description, logo, founding date, email, telephone in international format
   (`+12025550123`), a structured postal address with an ISO 3166-1 country

@@ -69,6 +69,7 @@ def preview_context(page, form, request):
         resolve_og_image,
         resolve_social_title,
         resolve_title,
+        title_template,
     )
 
     parent = getattr(form, "parent_page", None)
@@ -89,9 +90,6 @@ def preview_context(page, form, request):
         parent_path = (page_path(parent, site) if parent else None) or "/"
         path = f"{parent_path}{page.slug}/" if page.slug else parent_path
 
-    title_template = seo_settings.title_template
-    if is_home:
-        title_template = seo_settings.home_title_template or title_template
     fallback_description = (
         page.get_seo_description_fallback() or seo_settings.default_description
     ).strip()
@@ -102,7 +100,7 @@ def preview_context(page, form, request):
         "origin": origin,
         "display_url": display_url(origin, path),
         "site_name": site_name(site),
-        "title_template": title_template,
+        "title_template": title_template(page, site=site, seo_settings=seo_settings),
         "is_home": is_home,
         "parent_path": parent_path,
         "title": resolve_title(page, site=site, seo_settings=seo_settings),

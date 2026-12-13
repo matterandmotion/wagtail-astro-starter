@@ -171,11 +171,18 @@ activate() {
 }
 
 build_release() {
-  local sha=$1 tmp=$RELEASES/.tmp-$1
+  local sha=$1 tmp=$RELEASES/.tmp-$1 dir
+  local -a paths=(backend ops) python=()
   rm -rf -- "$tmp" "${RELEASES:?}/$sha"
   mkdir -p -- "$tmp"
-  ws_log "extracting $sha"
-  git --git-dir="$REPO" archive --format=tar "$sha" -- backend ops | tar -x -f - -C "$tmp"
+  # packages/ holds Python packages the backend installs from a local path
+  # (uv sources), such as wagtail-headless-seo before it is on PyPI. A
+  # repository without it deploys the same way.
+  if git --git-dir="$REPO" cat-file -e "$sha:packages" 2>/dev/null; then
+    paths+=(packages)
+  fi
+  ws_log "extracting $sha (${paths[*]})"
+  git --git-dir="$REPO" archive --format=tar "$sha" -- "${paths[@]}" | tar -x -f - -C "$tmp"
   mv -T -- "$tmp" "$RELEASES/$sha"
 
   ws_log "installing dependencies"
@@ -186,9 +193,13 @@ build_release() {
       UV_PYTHON_PREFERENCE=only-managed UV_COMPILE_BYTECODE=1 UV_NO_PROGRESS=1 \
       uv sync --locked --no-dev)
   # Services run on a read-only filesystem; compile the project's own modules
-  # now so cold starts do not recompile them every time.
+  # and the local packages (installed editable, so uv leaves them alone) now
+  # so cold starts do not recompile them every time.
+  for dir in backend packages; do
+    [[ ! -d $RELEASES/$sha/$dir ]] || python+=("$RELEASES/$sha/$dir")
+  done
   "$RELEASES/$sha/backend/.venv/bin/python" -m compileall -q -x '/\.venv/' \
-    "$RELEASES/$sha/backend" >/dev/null
+    "${python[@]}" >/dev/null
 }
 
 record_live() {

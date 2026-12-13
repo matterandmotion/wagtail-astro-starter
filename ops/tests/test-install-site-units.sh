@@ -96,8 +96,8 @@ reject "ordering before system units" web.service Unit "Before=postgresql.servic
 reject "conflicts" web.service Unit "Conflicts=nginx.service" "Conflicts= is not allowed"
 reject "failure actions" web.service Unit "FailureAction=reboot" "FailureAction= is not allowed"
 reject "OnFailure hooks" web.service Unit "OnFailure=poweroff.target" "OnFailure= is not allowed"
-reject "timers for other units" publish.timer Timer "Unit=site-other-web.service" "is not allowed"
-reject "required-by system targets" publish.timer Install "RequiredBy=multi-user.target" "RequiredBy= is not allowed"
+reject "timers for other units" tick.timer Timer "Unit=site-other-web.service" "is not allowed"
+reject "required-by system targets" tick.timer Install "RequiredBy=multi-user.target" "RequiredBy= is not allowed"
 reject "lower-case keys" web.service Service "user=root" "user= is not allowed"
 reject "unknown sections" web.service Unit "[X-Evil]" "section [X-Evil] is not allowed"
 

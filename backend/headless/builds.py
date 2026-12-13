@@ -5,6 +5,11 @@ further changes join it until it fires. Cloudflare also merges hook calls
 while an earlier build is still queued (`already_exists`). The deploy hook
 URL carries its own credential; the build status API needs an API token
 with Workers CI Read.
+
+Once a build is triggered, a `sync_deployment` task checks it every
+`FOLLOW_INTERVAL` until it finishes. The task queue keeps those checks while
+the backend sleeps and the tick timer runs them, so the timer itself only
+checks builds nobody follows (see `sync_deployments`).
 """
 
 import logging
@@ -27,6 +32,14 @@ BUILD_API_URL = (
 )
 # A deployment stuck while triggering (worker killed mid-request) is given up after this long.
 TRIGGERING_TIMEOUT = timedelta(minutes=15)
+# How often a triggered build is checked, and for how long after the trigger.
+# Workers Builds stops a build after 20 minutes; the rest allows for queueing.
+# Later checks are left to the tick timer.
+FOLLOW_INTERVAL = timedelta(seconds=60)
+FOLLOW_TIMEOUT = timedelta(minutes=45)
+# A queued check still not done this long after it was due counts as lost (a
+# busy or killed worker); the tick timer then checks the build itself.
+FOLLOW_GRACE = timedelta(minutes=2)
 
 Status = Deployment.Status
 
@@ -152,6 +165,7 @@ def run_deployment(deployment_id: int) -> None:
         deployment.status = Status.QUEUED
     deployment.save(update_fields=["build_uuid", "status", "message"])
     logger.info("Deployment %s triggered build %s", deployment.pk, build_uuid)
+    _follow_later(deployment)
 
 
 def after_successful_deploy(deployment: Deployment) -> None:
@@ -194,54 +208,101 @@ def apply_build_result(deployment: Deployment, result: dict) -> None:
         logger.warning("Unknown build status %r for deployment %s", build_status, deployment.pk)
         return
 
-    became_successful = new_status == Status.SUCCEEDED and deployment.status != Status.SUCCEEDED
-    deployment.status = new_status
-    deployment.build_outcome = outcome
+    changes = {"status": new_status, "build_outcome": outcome}
     if build_status == "stopped":
-        deployment.finished_at = _parse_datetime(result.get("stopped_on")) or timezone.now()
-    deployment.save(update_fields=["status", "build_outcome", "finished_at"])
-    if became_successful:
+        changes["finished_at"] = _parse_datetime(result.get("stopped_on")) or timezone.now()
+    # The worker and the tick timer can check the same build at once. Only a
+    # pending deployment changes, so a finished one is never reopened and the
+    # follow-up of a success runs once.
+    updated = Deployment.objects.filter(
+        pk=deployment.pk, status__in=Deployment.PENDING_STATUSES
+    ).update(**changes)
+    if not updated:
+        return
+    for field, value in changes.items():
+        setattr(deployment, field, value)
+    if new_status == Status.SUCCEEDED:
         after_successful_deploy(deployment)
 
 
-def sync_deployments() -> int:
-    """Poll Cloudflare for builds whose outcome is still unknown; return how many were updated."""
+def _api_credentials() -> tuple[str, str] | None:
+    account_id = settings.CLOUDFLARE_ACCOUNT_ID
+    api_token = settings.CLOUDFLARE_API_TOKEN
+    return (account_id, api_token) if account_id and api_token else None
+
+
+def _check_build(deployment: Deployment, account_id: str, api_token: str) -> bool:
+    """Fetch the build's status from Cloudflare and store it; False if it could not be fetched."""
+    url = BUILD_API_URL.format(account_id=account_id, build_uuid=deployment.build_uuid)
+    try:
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {api_token}"},
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+        if response.status_code == 404:
+            _finish(deployment, Status.ERROR, "Cloudflare does not know this build.")
+            return True
+        response.raise_for_status()
+        result = response.json()["result"]
+    except (requests.RequestException, ValueError, KeyError) as error:
+        logger.warning("Could not fetch build %s: %s", deployment.build_uuid, error)
+        return False
+    apply_build_result(deployment, result)
+    return True
+
+
+def _follow_later(deployment: Deployment) -> None:
+    """Queue the next check of a pending build, unless it is the timer's job by now."""
+    from .tasks import sync_deployment
+
+    now = timezone.now()
+    if deployment.triggered_at is None or now - deployment.triggered_at >= FOLLOW_TIMEOUT:
+        return
+    # Without credentials there is nothing to check; backends that cannot defer
+    # (the immediate backend in tests) would check again at once, forever.
+    if _api_credentials() is None or not sync_deployment.get_backend().supports_defer:
+        return
+    run_after = now + FOLLOW_INTERVAL
+    Deployment.objects.filter(pk=deployment.pk).update(followed_until=run_after + FOLLOW_GRACE)
+    sync_deployment.using(run_after=run_after).enqueue(deployment.pk)
+
+
+def follow_deployment(deployment_id: int) -> None:
+    """Check one build, and queue the next check while it is pending (body of the sync task)."""
+    deployment = Deployment.objects.filter(
+        pk=deployment_id, status__in=Deployment.PENDING_STATUSES, build_uuid__isnull=False
+    ).first()
+    credentials = _api_credentials()
+    if deployment is None or credentials is None:
+        return  # finished meanwhile, or nothing to check with
+    _check_build(deployment, *credentials)
+    if deployment.status in Deployment.PENDING_STATUSES:
+        _follow_later(deployment)
+
+
+def sync_deployments(*, include_followed: bool = True) -> int:
+    """Poll Cloudflare for builds whose outcome is still unknown; return how many were updated.
+
+    The tick timer passes `include_followed=False` and leaves builds whose next
+    check is queued (`follow_deployment`) to the task worker.
+    """
     stale = Deployment.objects.filter(
         status=Status.TRIGGERING, triggered_at__lt=timezone.now() - TRIGGERING_TIMEOUT
     )
     for deployment in stale:
         _finish(deployment, Status.ERROR, "The deploy hook call did not complete.")
 
-    account_id = settings.CLOUDFLARE_ACCOUNT_ID
-    api_token = settings.CLOUDFLARE_API_TOKEN
     pending = Deployment.objects.filter(
         status__in=Deployment.PENDING_STATUSES, build_uuid__isnull=False
     )
-    if not (account_id and api_token):
+    if not include_followed:
+        pending = pending.exclude(followed_until__gte=timezone.now())
+    credentials = _api_credentials()
+    if credentials is None:
         if pending.exists():
             logger.warning(
                 "Cannot sync deployments: CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is not set"
             )
         return 0
-
-    updated = 0
-    for deployment in pending:
-        url = BUILD_API_URL.format(account_id=account_id, build_uuid=deployment.build_uuid)
-        try:
-            response = requests.get(
-                url,
-                headers={"Authorization": f"Bearer {api_token}"},
-                timeout=HTTP_TIMEOUT_SECONDS,
-            )
-            if response.status_code == 404:
-                _finish(deployment, Status.ERROR, "Cloudflare does not know this build.")
-                updated += 1
-                continue
-            response.raise_for_status()
-            result = response.json()["result"]
-        except (requests.RequestException, ValueError, KeyError) as error:
-            logger.warning("Could not fetch build %s: %s", deployment.build_uuid, error)
-            continue
-        apply_build_result(deployment, result)
-        updated += 1
-    return updated
+    return sum(_check_build(deployment, *credentials) for deployment in pending)

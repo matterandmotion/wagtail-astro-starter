@@ -14,6 +14,7 @@ from headless.snapshots import drain
 from pages.models import ArticleIndexPage, ArticlePage, StandardPage
 
 TOKEN = "test-build-token"
+PREVIEW_TOKEN = "test-preview-token"
 PRODUCTION_URL = "https://www.example.com"
 HOOK_URL = "https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/secret-hook-id"
 BUILD_UUID = "4f2c5d3e-1b2a-4c3d-9e8f-0a1b2c3d4e5f"

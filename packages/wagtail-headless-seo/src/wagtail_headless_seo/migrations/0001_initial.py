@@ -423,7 +423,7 @@ class Migration(migrations.Migration):
                     "home_title_template",
                     models.CharField(
                         blank=True,
-                        help_text="Optional, for the home page only, such as “{site_name}: design studio in Dhaka”. Leave blank to use the title template.",
+                        help_text="Optional, for the home page only, such as “{site_name}: design studio in Dhaka”. Leave blank to use the site name alone.",
                         max_length=255,
                         validators=[
                             wagtail_headless_seo.validators.validate_home_title_template

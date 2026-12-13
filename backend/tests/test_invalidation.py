@@ -407,11 +407,13 @@ class TestSeoSettings:
         seo_settings = SeoSettings.for_site(site)
         with django_capture_on_commit_callbacks(execute=True):
             seo_settings.title_template = "{page_title} · {site_name}"
+            seo_settings.home_title_template = "{site_name} · studio"
             seo_settings.save()
 
         assert {key(home), key(page), GLOBALS_KEY} <= dirty_keys()
         assert {key(home), key(page)} <= settle()
         assert payload(page)["seo"]["title"] == "About · My website"
+        assert payload(home)["seo"]["title"] == "My website · studio"
 
     def test_production_url_change_updates_every_entry(
         self, home, built, site, django_capture_on_commit_callbacks

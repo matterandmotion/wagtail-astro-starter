@@ -108,7 +108,7 @@ class SeoSettings(TrackedSiteSetting):
         validators=[validators.validate_home_title_template],
         help_text=_(
             "Optional, for the home page only, such as “{site_name}: design studio "
-            "in Dhaka”. Leave blank to use the title template."
+            "in Dhaka”. Leave blank to use the site name alone."
         ),
     )
     default_description = models.TextField(

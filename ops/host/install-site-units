@@ -296,6 +296,9 @@ install_units() {
     ws_log "removing stale units: ${stale[*]}"
     systemctl disable --now --quiet -- "${stale[@]}" ||
       ws_warn "could not stop all stale units"
+    # A unit whose last run failed would otherwise stay in `systemctl --failed`
+    # after its file is gone. Units that are no longer loaded have no state.
+    systemctl reset-failed -- "${stale[@]}" 2>/dev/null || true
     for name in "${stale[@]}"; do
       rm -f -- "${UNIT_DIR:?}/$name"
     done

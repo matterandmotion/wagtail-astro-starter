@@ -1,10 +1,13 @@
 # Rendered by ops/site/deploy.sh from the deployed release; edit the template
 # in the site repository, not this file.
 #
-# Records the outcome of pending frontend builds (Workers Builds API) even
-# while the backend is asleep.
+# One Django start-up for the periodic work: publish scheduled pages, run the
+# tasks that are due, and check frontend builds that no task follows. The
+# tasks matter while the backend is asleep: a scheduled publish queues
+# snapshot and build tasks, and the build checks queue themselves, with no
+# worker running to take them.
 [Unit]
-Description=@SITE@ backend: sync frontend deployment status
+Description=@SITE@ backend: scheduled publishing, due tasks and build checks
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -16,8 +19,8 @@ Slice=site-@SITE@.slice
 WorkingDirectory=@SITE_ROOT@/current/backend
 Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=@SITE_ROOT@/shared/.env
-ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py sync_deployments
-TimeoutStartSec=10min
+ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py tick
+TimeoutStartSec=30min
 Nice=5
 MemoryHigh=@TASK_MEMORY_HIGH@
 MemoryMax=@TASK_MEMORY_MAX@

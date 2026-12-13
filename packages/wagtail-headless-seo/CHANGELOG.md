@@ -6,12 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- The page node's `primaryImageOfPage` is the page's main image
-  (`get_seo_image()`) only. It no longer falls back to the social image or the
-  site's default share image, which the page does not show.
-
 ## [0.1.0]
 
 First release.
@@ -25,8 +19,12 @@ First release.
   telephone, opening hours), AI & crawlers (AI search and training bots,
   Content Signals, llms.txt text) and Site status (staging or live, production
   URL, IndexNow key).
+- Page titles from the site's title template; the home page title is the
+  site name alone unless a home title template is set.
 - `page_seo()`, `site_seo()` and `site_identity()` serializers, with linked
-  JSON-LD builders in `wagtail_headless_seo.jsonld`.
+  JSON-LD builders in `wagtail_headless_seo.jsonld`. A page node's
+  `primaryImageOfPage` is the page's own main image (`get_seo_image()`), never
+  a social or default share image the page does not show.
 - `render_robots_txt()` for staging and live sites.
 - `indexnow.submit()` for live sites, batched and never raising.
 - `seo_settings_changed` and `site_status_changed` signals, sent after commit.

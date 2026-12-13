@@ -36,10 +36,18 @@ Cloudflare ──443──> Nginx ──unix socket──> site-X-proxy.socket  
                      │                        │ wants                StopWhenUnneeded: stops with the proxy
                      │                        ▼
                      │                     site-X-worker.service db_worker (django-tasks), follows web
-timers (always):     site-X-publish  every 5 min  publish_scheduled, then db_worker --batch
-                     site-X-sync     every 2 min  sync_deployments
+timers (always):     site-X-tick     every 5 min  manage.py tick: scheduled publishing, due tasks,
+                                                  checks of builds no task follows
                      site-X-verify   nightly      verify_snapshots (one site at a time)
 ```
+
+All periodic work of a site runs in one process, `tick`, so it costs one
+Django start-up every 5 minutes. Pages scheduled in Wagtail are published
+within that window. Tasks queued while the backend is asleep (snapshot
+updates, the debounced build trigger) run in the next tick. A triggered
+frontend build is checked every minute by a task until it finishes; asleep,
+those checks also wait for the next tick, which checks by itself only the
+builds no task follows (for example, after a worker was killed).
 
 Each site has a Linux user, a PostgreSQL role and a database, all with the
 site's name (lowercase letters, digits and `_`, starting with a letter).
@@ -50,7 +58,7 @@ On disk (`X` is the site):
 
 | Path | What |
 |---|---|
-| `/srv/sites/X/releases/<sha>/` | one directory per deployed commit (`backend/`, `ops/`, `backend/.venv`) |
+| `/srv/sites/X/releases/<sha>/` | one directory per deployed commit (`backend/`, `ops/`, `packages/` if the repository has it, `backend/.venv`) |
 | `/srv/sites/X/current`, `previous` | symlinks to the live and the previous release |
 | `/srv/sites/X/shared/.env` | the site's production environment (mode 600) |
 | `/srv/sites/X/repo.git` | bare clone the deploys fetch into |
@@ -112,6 +120,10 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 5. Fill in the values provision could not know in
    `/srv/sites/X/shared/.env` (R2, `FRONTEND_URL`, Cloudflare build settings,
    ...). Production refuses to start while a required value is empty.
+   Provision generated the secrets; copy the tokens to the frontend as it
+   printed. The frontend Worker gets only `HEADLESS_PREVIEW_TOKEN`, which
+   opens previews and globals but not the rest of the content API. (Sites
+   provisioned before it existed: add it with `openssl rand -hex 32`.)
 6. In the GitHub repository: variables `DEPLOY_HOST` (the VPS),
    `DEPLOY_USER` (the site name) and, if SSH is not on port 22,
    `DEPLOY_PORT`; an environment named `production` with the secrets
@@ -129,6 +141,17 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 
    The same command runs any other management command with the site's
    environment.
+8. Sign in to the admin (`https://cms.example.com/admin/`) and, before
+   anything else:
+   - **Settings › Sites**: edit the default site. Set **Site name** to the
+     name visitors know (it is part of every page title and of the
+     structured data) and **Hostname** to the public domain, for example
+     `www.example.com` with port 443.
+   - **Settings › Site status**: set the **production URL**, for example
+     `https://www.example.com`. This is allowed while the site is in staging
+     and does not make it public. Until it is set, canonical URLs, the
+     sitemap and structured data use the Wagtail site's root URL, which is
+     `http://localhost` from the initial migration.
 
 ## Deploying
 
@@ -145,8 +168,11 @@ ssh X@vps.example.com status
 
 A deploy fetches the repository, then for the commit:
 
-1. extracts `backend/` and `ops/` into `releases/<sha>`, runs
-   `uv sync --locked --no-dev` and precompiles the bytecode;
+1. extracts `backend/`, `ops/` and, if the commit has one, `packages/` (Python
+   packages the backend installs from a local path, such as
+   `wagtail-headless-seo` until it is on PyPI) into `releases/<sha>`, runs
+   `uv sync --locked --no-dev` and precompiles the bytecode of `backend/` and
+   `packages/`;
 2. runs `check --deploy`, `migrate`, `collectstatic` and `rebuild_snapshots`
    (which triggers a frontend build only if the published content changed);
 3. renders and validates the systemd units;
@@ -180,7 +206,8 @@ before it (expand/contract):
 ## Day to day
 
 - Logs: `journalctl -u site-X-web -u site-X-worker`, deploys
-  `journalctl -t site-X-deploy`, timers `journalctl -u site-X-publish`.
+  `journalctl -t site-X-deploy`, timers `journalctl -u site-X-tick
+  -u site-X-verify`. An idle tick logs nothing but its start and end.
 - State: `systemctl list-units 'site-X-*'`, failures across the host:
   `systemctl --failed`.
 - After editing `shared/.env`: `sudo systemctl try-restart site-X-web`
@@ -190,7 +217,7 @@ before it (expand/contract):
   minutes) and apply with the next deploy, including a redeploy of the live
   ref. Domain and certificate changes apply when `provision.sh` runs again.
 - Removing a site: `systemctl disable --now site-X-proxy.socket
-  site-X-publish.timer site-X-sync.timer site-X-verify.timer`, then
+  site-X-tick.timer site-X-verify.timer`, then
   `systemctl stop 'site-X-*'`, delete `/etc/systemd/system/site-X-*` and run
   `systemctl daemon-reload`. Then remove its Nginx site,
   `/etc/ssh/authorized_keys.d/X`, `/etc/wagtail-sites/sites/X.conf`, the
@@ -198,11 +225,15 @@ before it (expand/contract):
 
 ## Capacity
 
-Measured on the test host: a running site (web and worker) uses about 250 MB;
-a cold start takes a little over a second; each `publish` run costs about
-2.7 s of CPU (two Django start-ups), `sync` 1.3 s, `verify` 1.4 s. With 50
-sites the timers alone keep roughly one core busy on average, whatever the
-traffic. Sites are spread over the timer windows by a fixed per-site offset.
+Measured on the test host: a running site (web and worker) uses about 250 MB
+and a cold start takes a little over a second. Timers cost the same whatever
+the traffic. An idle `tick` is one Django start-up, like the `sync_deployments`
+run that took 1.3 s of CPU there (on a recent laptop both take 0.7 s);
+`verify` takes about 1.4 s a night. That is roughly 16 s of CPU per site and
+hour, so 50 sites keep about a fifth of one core busy on average. Separate
+`publish` (2.7 s every 5 minutes) and `sync` (1.3 s every 2 minutes) timers
+used to keep a whole core busy. Each site's tick fires at its own fixed
+offset within the 5 minutes, so the sites do not all start at once.
 
 All backends share `site.slice`, capped at 70% of RAM (pressure from 65%), so
 PostgreSQL, Nginx and SSH keep headroom; each site has its own limits on top.
@@ -222,11 +253,11 @@ Media lives in R2 and is not part of these backups.
 To restore site `X` from a dump:
 
 ```sh
-sudo systemctl stop site-X-proxy.socket site-X-publish.timer site-X-sync.timer site-X-verify.timer
+sudo systemctl stop site-X-proxy.socket site-X-tick.timer site-X-verify.timer
 sudo systemctl stop site-X-proxy.service site-X-web.service site-X-worker.service
 sudo -u postgres pg_restore --clean --if-exists --no-owner --role=X --exit-on-error \
   -d X /var/backups/wagtail-sites/X/X-<timestamp>.dump
-sudo systemctl start site-X-proxy.socket site-X-publish.timer site-X-sync.timer site-X-verify.timer
+sudo systemctl start site-X-proxy.socket site-X-tick.timer site-X-verify.timer
 ```
 
 Then run `rebuild_snapshots` with the command from "Adding a site" so the
@@ -266,6 +297,6 @@ Cloudflare zone), and alerting on `systemctl --failed` or on missed backups.
 
 `bash ops/tests/run.sh` runs offline as a normal user and covers the unit
 validator (every rejection rule) and `deploy.sh` with stand-ins for uv,
-systemd and the health check: deploys, every failure and its rollback,
-manual rollback, pruning and the forced-command parsing. CI runs it together
-with ShellCheck.
+systemd and the health check: deploys with and without `packages/`, every
+failure and its rollback, manual rollback, pruning and the forced-command
+parsing. CI runs it together with ShellCheck.

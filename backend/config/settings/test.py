@@ -25,6 +25,7 @@ WAGTAIL_HEADLESS_SEO = {
     "INDEXNOW_ENDPOINT": "https://indexnow.invalid/indexnow",
 }
 HEADLESS_BUILD_TOKEN = "test-build-token"
+HEADLESS_PREVIEW_TOKEN = "test-preview-token"
 FORMS_SIGNING_SECRET = "test-forms-signing-secret"
 CLOUDFLARE_DEPLOY_HOOK_URL = ""
 CLOUDFLARE_ACCOUNT_ID = ""

@@ -29,6 +29,10 @@ def trigger_tasks(backend):
     return [r for r in backend.results if r.task.name == "trigger_build"]
 
 
+def sync_tasks(backend):
+    return [r for r in backend.results if r.task.name == "sync_deployment"]
+
+
 class TestScheduling:
     def test_schedules_one_debounced_build(
         self, dummy_tasks, settings, django_capture_on_commit_callbacks
@@ -196,10 +200,14 @@ class TestTriggering:
         assert not Deployment.objects.filter(status=Status.SCHEDULED).exists()
 
 
-def pending_deployment(status=Status.QUEUED):
+def pending_deployment(status=Status.QUEUED, **fields):
     return Deployment.objects.create(
-        reason="Content changed", status=status, build_uuid=uuid.UUID(BUILD_UUID)
+        reason="Content changed", status=status, build_uuid=uuid.UUID(BUILD_UUID), **fields
     )
+
+
+def build_result(status, outcome=None):
+    return FakeResponse(body={"result": {"status": status, "build_outcome": outcome}})
 
 
 class TestSync:
@@ -287,6 +295,117 @@ class TestSync:
         builds.sync_deployments()
         deployment.refresh_from_db()
         assert deployment.status == Status.ERROR
+
+
+class TestFollowing:
+    """While a build runs, a task checks it every minute; the timer checks the rest."""
+
+    def test_a_triggered_build_is_checked_a_minute_later(self, hook, cloudflare_api, dummy_tasks):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed")
+        before = timezone.now()
+
+        builds.run_deployment(deployment.pk)
+
+        [check] = sync_tasks(dummy_tasks)
+        assert check.args == [deployment.pk]
+        delay = check.task.run_after - before
+        assert datetime.timedelta(seconds=59) < delay < datetime.timedelta(seconds=62)
+        deployment.refresh_from_db()
+        assert deployment.followed_until == check.task.run_after + builds.FOLLOW_GRACE
+
+    def test_builds_are_not_followed_without_api_credentials(self, hook, dummy_tasks):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk)
+        assert sync_tasks(dummy_tasks) == []
+
+    def test_backends_that_cannot_defer_leave_builds_to_the_timer(self, hook, cloudflare_api):
+        # The immediate backend would check again at once, for as long as the build runs.
+        _, calls = cloudflare_api
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk)
+        assert calls == []
+        assert Deployment.objects.get().status == Status.QUEUED
+
+    def test_a_running_build_is_checked_again(self, cloudflare_api, dummy_tasks):
+        responses, calls = cloudflare_api
+        responses[BUILD_UUID] = build_result("running")
+        deployment = pending_deployment(triggered_at=timezone.now())
+
+        builds.follow_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.BUILDING
+        assert len(calls) == 1
+        [check] = sync_tasks(dummy_tasks)
+        assert check.args == [deployment.pk]
+
+    def test_api_errors_are_retried_a_minute_later(self, cloudflare_api, dummy_tasks):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(status_code=503)
+        deployment = pending_deployment(triggered_at=timezone.now())
+        builds.follow_deployment(deployment.pk)
+        assert Deployment.objects.get().status == Status.QUEUED
+        assert len(sync_tasks(dummy_tasks)) == 1
+
+    def test_following_stops_when_the_build_finishes(self, cloudflare_api, dummy_tasks):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = build_result("stopped", "success")
+        deployment = pending_deployment(triggered_at=timezone.now())
+        builds.follow_deployment(deployment.pk)
+        assert Deployment.objects.get().status == Status.SUCCEEDED
+        assert sync_tasks(dummy_tasks) == []
+
+    def test_following_gives_up_after_the_timeout(self, cloudflare_api, dummy_tasks):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = build_result("running")
+        triggered = timezone.now() - builds.FOLLOW_TIMEOUT - datetime.timedelta(minutes=1)
+        deployment = pending_deployment(triggered_at=triggered)
+        builds.follow_deployment(deployment.pk)
+        assert Deployment.objects.get().status == Status.BUILDING
+        assert sync_tasks(dummy_tasks) == []
+
+    def test_finished_deployments_are_not_checked(self, cloudflare_api, dummy_tasks):
+        _, calls = cloudflare_api
+        deployment = pending_deployment(Status.SUCCEEDED, triggered_at=timezone.now())
+        builds.follow_deployment(deployment.pk)
+        assert calls == []
+        assert sync_tasks(dummy_tasks) == []
+
+    def test_the_timer_leaves_followed_builds_to_the_worker(self, cloudflare_api):
+        responses, calls = cloudflare_api
+        responses[BUILD_UUID] = build_result("running")
+        later = timezone.now() + datetime.timedelta(minutes=1)
+        deployment = pending_deployment(followed_until=later)
+
+        assert builds.sync_deployments(include_followed=False) == 0
+        assert calls == []
+
+        Deployment.objects.update(followed_until=timezone.now() - datetime.timedelta(seconds=1))
+        assert builds.sync_deployments(include_followed=False) == 1
+        deployment.refresh_from_db()
+        assert deployment.status == Status.BUILDING
+
+    def test_a_manual_sync_checks_followed_builds_too(self, cloudflare_api):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = build_result("running")
+        pending_deployment(followed_until=timezone.now() + datetime.timedelta(minutes=1))
+        assert builds.sync_deployments() == 1
+
+    def test_a_late_result_never_reopens_a_finished_deployment(self, monkeypatch):
+        # The worker and the timer checked the same build; the other one recorded it first.
+        succeeded = []
+        monkeypatch.setattr(builds, "after_successful_deploy", succeeded.append)
+        deployment = pending_deployment(Status.BUILDING)
+        Deployment.objects.update(status=Status.SUCCEEDED)
+
+        builds.apply_build_result(deployment, {"status": "stopped", "build_outcome": "success"})
+        builds.apply_build_result(deployment, {"status": "running"})
+
+        assert Deployment.objects.get().status == Status.SUCCEEDED
+        assert succeeded == []
 
 
 class TestAdmin:

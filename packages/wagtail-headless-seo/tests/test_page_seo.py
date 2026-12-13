@@ -110,8 +110,8 @@ def test_title_with_braces_is_not_treated_as_template(about):
     assert page_seo(about)["title"] == "Pricing {site_name} | Example Co"
 
 
-def test_home_page_uses_home_template(home, production, site):
-    assert page_seo(home)["title"] == "Home | Example Co"
+def test_home_page_title_is_the_site_name_unless_it_has_a_template(home, site):
+    assert page_seo(home)["title"] == "Example Co"
     SeoSettings.objects.create(site=site, home_title_template="{site_name}: studio")
     assert page_seo(home)["title"] == "Example Co: studio"
 
