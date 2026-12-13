@@ -1,0 +1,12 @@
+{% load wagtailadmin_tags %}
+{% panel id="last-deployment" heading="Website deployment" classname="w-panel--dashboard" %}
+    {% if deployment %}
+        <p>
+            Last deployment: <strong>{{ deployment.get_status_display }}</strong>,
+            requested {{ deployment.requested_at|timesince }} ago ({{ deployment.reason }}).
+        </p>
+    {% else %}
+        <p>The website has not been deployed from the CMS yet.</p>
+    {% endif %}
+    <p><a href="{% url 'headless_deployments' %}">View deployments</a></p>
+{% endpanel %}

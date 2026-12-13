@@ -1,0 +1,204 @@
+{
+  "entry": {
+    "breadcrumbs": [
+      {
+        "path": "/",
+        "title": "Home"
+      },
+      {
+        "path": "/about/",
+        "title": "About us (draft)"
+      }
+    ],
+    "data": {
+      "body": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "type": "heading",
+          "value": {
+            "level": 2,
+            "text": "Our studio"
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "type": "paragraph",
+          "value": {
+            "content": [
+              {
+                "html": "<p>We are a small team of architects and interior designers. If you have a project in mind, <a href=\"/contact/\">get in touch</a> or download our <a href=\"/media/documents/brochure.pdf\">studio brochure</a>.</p>",
+                "kind": "html"
+              },
+              {
+                "format": "right",
+                "image": {
+                  "alt": "Sketches pinned to a wall",
+                  "focal_point": null,
+                  "height": 1000,
+                  "id": 3,
+                  "src": "/media/original_images/sketches.jpg",
+                  "width": 800
+                },
+                "kind": "image"
+              },
+              {
+                "html": "<h2>What we do</h2><ul><li>Homes and apartments</li><li>Workplaces</li><li>Retail interiors</li></ul>",
+                "kind": "html"
+              }
+            ]
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000013",
+          "type": "image",
+          "value": {
+            "caption": "Our team in 2026",
+            "image": {
+              "alt": "The team in the studio",
+              "focal_point": {
+                "x": 0.42,
+                "y": 0.35
+              },
+              "height": 800,
+              "id": 2,
+              "src": "/media/original_images/team.jpg",
+              "width": 1200
+            }
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000014",
+          "type": "quote",
+          "value": {
+            "attribution": "Nadia Rahman",
+            "text": "Good rooms make good days."
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000015",
+          "type": "call_to_action",
+          "value": {
+            "heading": "Read our journal",
+            "link": {
+              "external": false,
+              "href": "/journal/",
+              "label": "Journal"
+            },
+            "text": "Projects, process and studio news."
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000016",
+          "type": "gallery",
+          "value": {
+            "images": [
+              {
+                "caption": "The studio",
+                "image": {
+                  "alt": "",
+                  "focal_point": null,
+                  "height": 1000,
+                  "id": 1,
+                  "src": "/media/original_images/studio.jpg",
+                  "width": 1600
+                }
+              },
+              {
+                "caption": "",
+                "image": {
+                  "alt": "Pencil sketches of a kitchen",
+                  "focal_point": null,
+                  "height": 1000,
+                  "id": 3,
+                  "src": "/media/original_images/sketches.jpg",
+                  "width": 800
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "intro": "A draft introduction that is not published yet."
+    },
+    "first_published_at": "2026-12-01T09:00:00Z",
+    "hash": "c6126d1a5aca3dda87b1f44dc442cdbc3d81a09ddc63bcfa038d0972f11d4d75",
+    "id": "page:6",
+    "last_published_at": "2026-12-10T12:30:00Z",
+    "locale": "en",
+    "path": "/about/",
+    "seo": {
+      "canonical": "https://www.example.com/about/",
+      "description": "Who we are and how we work.",
+      "jsonld": [
+        {
+          "@id": "https://www.example.com/about/#webpage",
+          "@type": "WebPage",
+          "breadcrumb": {
+            "@id": "https://www.example.com/about/#breadcrumb"
+          },
+          "dateModified": "2026-12-10T12:30:00Z",
+          "datePublished": "2026-12-01T09:00:00Z",
+          "description": "Who we are and how we work.",
+          "inLanguage": "en",
+          "isPartOf": {
+            "@id": "https://www.example.com/#website"
+          },
+          "name": "About us (draft)",
+          "url": "https://www.example.com/about/"
+        },
+        {
+          "@id": "https://www.example.com/about/#breadcrumb",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "item": "https://www.example.com/",
+              "name": "Home",
+              "position": 1
+            },
+            {
+              "@type": "ListItem",
+              "item": "https://www.example.com/about/",
+              "name": "About us (draft)",
+              "position": 2
+            }
+          ]
+        }
+      ],
+      "llms": {
+        "include": true
+      },
+      "og": {
+        "description": "Who we are and how we work.",
+        "image": {
+          "alt": "The Example Co studio",
+          "focal_point": null,
+          "height": 630,
+          "id": 5,
+          "src": "/media/original_images/share-card.jpg",
+          "width": 1200
+        },
+        "title": "About us (draft)",
+        "type": "website"
+      },
+      "robots": {
+        "follow": true,
+        "index": true
+      },
+      "sitemap": {
+        "images": [
+          "/media/original_images/sketches.jpg",
+          "/media/original_images/team.jpg",
+          "/media/original_images/studio.jpg"
+        ],
+        "include": true,
+        "lastmod": "2026-12-10T12:30:00Z"
+      },
+      "title": "About us (draft) | Example Co"
+    },
+    "slug": "about",
+    "title": "About us (draft)",
+    "type": "pages.StandardPage"
+  },
+  "schema_version": 1
+}

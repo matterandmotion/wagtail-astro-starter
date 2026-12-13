@@ -1,0 +1,333 @@
+import datetime
+import uuid
+
+import pytest
+import requests
+from django.contrib.auth.models import Permission
+from django.utils import timezone
+from django_tasks import task_backends
+
+from headless import builds
+from headless.models import Deployment
+from headless.snapshots import drain, full_rebuild_token, mark_all_dirty
+
+from .conftest import BUILD_UUID, HOOK_URL, FakeResponse, settle, standard_page
+
+pytestmark = pytest.mark.django_db
+
+Status = Deployment.Status
+
+
+@pytest.fixture
+def dummy_tasks(settings):
+    settings.TASKS = {"default": {"BACKEND": "django_tasks.backends.dummy.DummyBackend"}}
+    backend = task_backends["default"]
+    return backend
+
+
+def trigger_tasks(backend):
+    return [r for r in backend.results if r.task.name == "trigger_build"]
+
+
+class TestScheduling:
+    def test_schedules_one_debounced_build(
+        self, dummy_tasks, settings, django_capture_on_commit_callbacks
+    ):
+        settings.BUILD_DEBOUNCE_SECONDS = 60
+        before = timezone.now()
+        with django_capture_on_commit_callbacks(execute=True):
+            deployment = builds.schedule_build(reason="Content changed")
+
+        assert deployment.status == Status.SCHEDULED
+        [result] = trigger_tasks(dummy_tasks)
+        assert result.args == [deployment.pk]
+        delay = result.task.run_after - before
+        assert datetime.timedelta(seconds=59) < delay < datetime.timedelta(seconds=62)
+
+    def test_changes_while_scheduled_join_the_same_build(
+        self, dummy_tasks, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            first = builds.schedule_build(reason="First change")
+            second = builds.schedule_build(reason="Second change")
+
+        assert first.pk == second.pk
+        assert Deployment.objects.count() == 1
+        assert len(trigger_tasks(dummy_tasks)) == 1
+
+    def test_rebuild_now_skips_the_delay_and_joins_a_scheduled_build(
+        self, dummy_tasks, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            scheduled = builds.schedule_build(reason="Content changed")
+            manual = builds.schedule_build(reason="Rebuild requested", immediate=True)
+
+        assert manual.pk == scheduled.pk
+        delayed, immediate = trigger_tasks(dummy_tasks)
+        assert delayed.task.run_after is not None
+        assert immediate.task.run_after is None
+
+    def test_a_failing_enqueue_after_commit_is_logged(
+        self, monkeypatch, django_capture_on_commit_callbacks, caplog
+    ):
+        def broken(*args, **kwargs):
+            raise RuntimeError("task queue unavailable")
+
+        monkeypatch.setattr(builds, "_enqueue_trigger", broken)
+        with django_capture_on_commit_callbacks(execute=True):
+            deployment = builds.schedule_build(reason="Content changed")
+
+        assert "task queue unavailable" in caplog.text
+        assert Deployment.objects.get().pk == deployment.pk
+
+    def test_a_new_build_is_scheduled_once_the_previous_one_fired(self, settings):
+        first = builds.schedule_build(reason="One")
+        builds.run_deployment(first.pk)
+        second = builds.schedule_build(reason="Two")
+        assert second.pk != first.pk
+
+    def test_full_rebuild_changes_the_token_and_deploys(
+        self, dummy_tasks, django_capture_on_commit_callbacks
+    ):
+        assert full_rebuild_token() == "1:0"
+        with django_capture_on_commit_callbacks(execute=True):
+            deployment = builds.request_full_rebuild()
+
+        assert full_rebuild_token() == "1:1"
+        assert deployment.full_rebuild is True
+        [result] = trigger_tasks(dummy_tasks)
+        assert result.task.run_after is None
+
+    def test_snapshot_changes_schedule_a_build_and_unchanged_drains_do_not(self, home):
+        mark_all_dirty()
+        drain()
+        assert Deployment.objects.filter(status=Status.SCHEDULED).count() == 1
+        Deployment.objects.all().delete()
+
+        home.save_revision()  # a draft: marked dirty, but its snapshot does not change
+        drain()
+        assert not Deployment.objects.exists()
+
+        standard_page(home, "About")
+        drain()
+        assert Deployment.objects.get().reason.startswith("Content changed: page:")
+
+
+class TestTriggering:
+    def test_without_a_hook_the_deployment_is_skipped(self):
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk)
+        deployment.refresh_from_db()
+        assert deployment.status == Status.SKIPPED
+        assert deployment.finished_at is not None
+
+    def test_calls_the_hook_and_records_the_build(self, hook):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed")
+
+        builds.run_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert hook.calls == [HOOK_URL]
+        assert deployment.status == Status.QUEUED
+        assert deployment.build_uuid == uuid.UUID(BUILD_UUID)
+        assert deployment.triggered_at is not None
+
+    def test_a_build_already_queued_at_cloudflare_is_recorded_as_merged(self, hook):
+        hook(
+            FakeResponse(
+                body={
+                    "success": True,
+                    "result": {
+                        "build_uuid": BUILD_UUID,
+                        "status": "queued",
+                        "already_exists": True,
+                    },
+                }
+            )
+        )
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk)
+        deployment.refresh_from_db()
+        assert deployment.status == Status.DEDUPLICATED
+        assert deployment.build_uuid == uuid.UUID(BUILD_UUID)
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            FakeResponse(status_code=500, body={"success": False}),
+            FakeResponse(status_code=200, body=None),
+            FakeResponse(status_code=200, body={"success": True, "result": {}}),
+            requests.ConnectionError(f"cannot reach {HOOK_URL}"),
+        ],
+    )
+    def test_hook_failures_are_recorded_without_leaking_the_hook_url(self, hook, response, caplog):
+        hook(response)
+        deployment = builds.schedule_build(reason="Content changed")
+
+        builds.run_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
+        assert "secret-hook-id" not in deployment.message
+        assert "secret-hook-id" not in caplog.text
+
+    def test_each_deployment_triggers_once(self, hook):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk)
+        builds.run_deployment(deployment.pk)
+        assert hook.calls == [HOOK_URL]
+
+    def test_dirty_keys_are_drained_before_the_hook_fires(self, home, hook):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        mark_all_dirty()
+        settle()
+        page = standard_page(home, "About")
+        deployment = builds.schedule_build(reason="Content changed")
+
+        builds.run_deployment(deployment.pk)
+
+        from headless.models import DirtyKey, Snapshot
+
+        assert not DirtyKey.objects.exists()
+        assert Snapshot.objects.filter(key=f"page:{page.pk}").exists()
+        # The drained change is part of this build; no second build is scheduled.
+        assert not Deployment.objects.filter(status=Status.SCHEDULED).exists()
+
+
+def pending_deployment(status=Status.QUEUED):
+    return Deployment.objects.create(
+        reason="Content changed", status=status, build_uuid=uuid.UUID(BUILD_UUID)
+    )
+
+
+class TestSync:
+    def test_running_build(self, cloudflare_api):
+        responses, calls = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(body={"result": {"status": "running"}})
+        deployment = pending_deployment()
+
+        assert builds.sync_deployments() == 1
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.BUILDING
+        url, headers = calls[0]
+        assert url == (
+            f"https://api.cloudflare.com/client/v4/accounts/account-id/builds/builds/{BUILD_UUID}"
+        )
+        assert headers == {"Authorization": "Bearer api-token"}
+
+    def test_successful_build_runs_the_after_deploy_hook_once(self, cloudflare_api, monkeypatch):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(
+            body={
+                "result": {
+                    "status": "stopped",
+                    "build_outcome": "success",
+                    "stopped_on": "2026-12-14T10:05:00Z",
+                }
+            }
+        )
+        succeeded = []
+        monkeypatch.setattr(builds, "after_successful_deploy", succeeded.append)
+        deployment = pending_deployment(Status.BUILDING)
+
+        builds.sync_deployments()
+        builds.sync_deployments()
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.SUCCEEDED
+        assert deployment.build_outcome == "success"
+        assert deployment.finished_at == datetime.datetime(2026, 12, 14, 10, 5, tzinfo=datetime.UTC)
+        assert succeeded == [deployment]
+
+    @pytest.mark.parametrize(
+        ("outcome", "status"),
+        [("fail", Status.FAILED), ("cancelled", Status.CANCELLED), ("terminated", Status.FAILED)],
+    )
+    def test_unsuccessful_builds(self, cloudflare_api, outcome, status):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(
+            body={"result": {"status": "stopped", "build_outcome": outcome}}
+        )
+        deployment = pending_deployment()
+        builds.sync_deployments()
+        deployment.refresh_from_db()
+        assert deployment.status == status
+
+    def test_unknown_build(self, cloudflare_api):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(status_code=404, body={"success": False})
+        deployment = pending_deployment()
+        builds.sync_deployments()
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
+
+    def test_api_errors_leave_the_deployment_pending(self, cloudflare_api):
+        responses, _ = cloudflare_api
+        responses[BUILD_UUID] = FakeResponse(status_code=503)
+        deployment = pending_deployment()
+        assert builds.sync_deployments() == 0
+        deployment.refresh_from_db()
+        assert deployment.status == Status.QUEUED
+
+    def test_without_credentials_nothing_is_fetched(self, settings, monkeypatch):
+        settings.CLOUDFLARE_ACCOUNT_ID = ""
+        monkeypatch.setattr(builds.requests, "get", pytest.fail)
+        pending_deployment()
+        assert builds.sync_deployments() == 0
+
+    def test_deployments_stuck_while_triggering_are_given_up(self):
+        deployment = Deployment.objects.create(
+            reason="Content changed",
+            status=Status.TRIGGERING,
+            triggered_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        builds.sync_deployments()
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
+
+
+class TestAdmin:
+    @pytest.fixture
+    def editor(self, django_user_model, client):
+        user = django_user_model.objects.create_user(email="editor@example.com", password="pw")
+        user.user_permissions.add(Permission.objects.get(codename="access_admin"))
+        client.force_login(user)
+        return user
+
+    def test_deployments_page_needs_permission(self, editor, client):
+        assert client.get("/admin/deployments/").status_code == 302  # redirected with an error
+
+    def test_rebuild_needs_permission(self, editor, client):
+        editor.user_permissions.add(Permission.objects.get(codename="view_deployment"))
+        assert client.get("/admin/deployments/").status_code == 200
+        client.post("/admin/deployments/rebuild/")
+        assert not Deployment.objects.exists()
+
+    def test_permitted_users_can_rebuild(self, editor, client):
+        editor.user_permissions.add(
+            Permission.objects.get(codename="view_deployment"),
+            Permission.objects.get(codename="trigger_deployment"),
+        )
+        response = client.post("/admin/deployments/rebuild/")
+        assert response.status_code == 302
+        deployment = Deployment.objects.get()
+        assert deployment.requested_by == editor
+
+        response = client.post("/admin/deployments/full-rebuild/")
+        assert response.status_code == 302
+        assert full_rebuild_token() == "1:1"
+
+    def test_pages_render(self, admin_client):
+        Deployment.objects.create(
+            reason="Content changed", status=Status.SUCCEEDED, changed_paths=["/", "/about/"]
+        )
+        page = admin_client.get("/admin/deployments/")
+        assert page.status_code == 200
+        assert b"Rebuild now" in page.content
+        assert b"Content changed" in page.content
+        assert b"2 page addresses changed" in page.content
+        dashboard = admin_client.get("/admin/")
+        assert b"Website deployment" in dashboard.content

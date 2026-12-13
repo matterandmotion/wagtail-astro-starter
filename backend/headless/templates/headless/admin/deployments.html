@@ -1,0 +1,63 @@
+{% extends "wagtailadmin/generic/base.html" %}
+
+{% block main_content %}
+    <p>
+        Publishing content schedules a rebuild of the website automatically. Changes made
+        within a short delay are deployed together.
+    </p>
+
+    {% if can_trigger %}
+        <div class="w-flex w-gap-4 w-mb-8">
+            <form method="post" action="{% url 'headless_rebuild' %}">
+                {% csrf_token %}
+                <button type="submit" class="button">Rebuild now</button>
+            </form>
+            <form method="post" action="{% url 'headless_full_rebuild' %}">
+                {% csrf_token %}
+                <button type="submit" class="button button-secondary"
+                    title="Re-render every page instead of only the changed ones. Use after changes outside the CMS content, or if something looks out of date.">
+                    Full rebuild
+                </button>
+            </form>
+        </div>
+    {% endif %}
+
+    {% if deployments %}
+        <table class="listing">
+            <thead>
+                <tr>
+                    <th>Requested</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Finished</th>
+                    <th>Build</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for deployment in deployments %}
+                    <tr>
+                        <td>
+                            {{ deployment.requested_at|date:"SHORT_DATETIME_FORMAT" }}
+                            {% if deployment.requested_by %}<br><small>{{ deployment.requested_by }}</small>{% endif %}
+                        </td>
+                        <td>
+                            {{ deployment.reason }}
+                            {% if deployment.full_rebuild %}<br><small>Full rebuild</small>{% endif %}
+                            {% with changed=deployment.changed_paths|length %}
+                                {% if changed %}<br><small>{{ changed }} page address{{ changed|pluralize:"es" }} changed</small>{% endif %}
+                            {% endwith %}
+                        </td>
+                        <td>
+                            {{ deployment.get_status_display }}
+                            {% if deployment.message %}<br><small>{{ deployment.message }}</small>{% endif %}
+                        </td>
+                        <td>{{ deployment.finished_at|date:"SHORT_DATETIME_FORMAT"|default:"–" }}</td>
+                        <td><small>{{ deployment.build_uuid|default:"–" }}</small></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No deployments yet.</p>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,952 @@
+{
+  "items": [
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        }
+      ],
+      "data": {
+        "body": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "type": "paragraph",
+            "value": {
+              "content": [
+                {
+                  "html": "<p>Thoughtful rooms, built to last.</p>",
+                  "kind": "html"
+                }
+              ]
+            }
+          }
+        ],
+        "hero": {
+          "heading": "We design spaces",
+          "image": {
+            "alt": "",
+            "focal_point": null,
+            "height": 1000,
+            "id": 1,
+            "src": "/media/original_images/studio.jpg",
+            "width": 1600
+          },
+          "text": "Architecture and interiors for homes, workplaces and shops."
+        }
+      },
+      "first_published_at": "2026-12-01T09:00:00Z",
+      "hash": "624ed07a2c3e8d1c836d92656165b9632f2fc9337a251cb4a0266436543bdd88",
+      "id": "page:3",
+      "last_published_at": "2026-12-01T09:00:00Z",
+      "locale": "en",
+      "path": "/",
+      "seo": {
+        "canonical": "https://www.example.com/",
+        "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/#webpage",
+            "@type": "WebPage",
+            "about": {
+              "@id": "https://www.example.com/#organization"
+            },
+            "dateModified": "2026-12-01T09:00:00Z",
+            "datePublished": "2026-12-01T09:00:00Z",
+            "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "Home",
+            "primaryImageOfPage": {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.example.com/media/original_images/studio.jpg",
+              "height": 1000,
+              "url": "https://www.example.com/media/original_images/studio.jpg",
+              "width": 1600
+            },
+            "url": "https://www.example.com/"
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+          "image": {
+            "alt": "",
+            "focal_point": null,
+            "height": 1000,
+            "id": 1,
+            "src": "/media/original_images/studio.jpg",
+            "width": 1600
+          },
+          "title": "Home",
+          "type": "website"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [
+            "/media/original_images/studio.jpg"
+          ],
+          "include": true,
+          "lastmod": "2026-12-01T09:00:00Z"
+        },
+        "title": "Example Co: architecture and interiors"
+      },
+      "slug": "home",
+      "title": "Home",
+      "type": "pages.HomePage"
+    },
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        },
+        {
+          "path": "/about/",
+          "title": "About us"
+        }
+      ],
+      "data": {
+        "body": [
+          {
+            "id": "00000000-0000-4000-8000-000000000011",
+            "type": "heading",
+            "value": {
+              "level": 2,
+              "text": "Our studio"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000012",
+            "type": "paragraph",
+            "value": {
+              "content": [
+                {
+                  "html": "<p>We are a small team of architects and interior designers. If you have a project in mind, <a href=\"/contact/\">get in touch</a> or download our <a href=\"/media/documents/brochure.pdf\">studio brochure</a>.</p>",
+                  "kind": "html"
+                },
+                {
+                  "format": "right",
+                  "image": {
+                    "alt": "Sketches pinned to a wall",
+                    "focal_point": null,
+                    "height": 1000,
+                    "id": 3,
+                    "src": "/media/original_images/sketches.jpg",
+                    "width": 800
+                  },
+                  "kind": "image"
+                },
+                {
+                  "html": "<h2>What we do</h2><ul><li>Homes and apartments</li><li>Workplaces</li><li>Retail interiors</li></ul>",
+                  "kind": "html"
+                }
+              ]
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000013",
+            "type": "image",
+            "value": {
+              "caption": "Our team in 2026",
+              "image": {
+                "alt": "The team in the studio",
+                "focal_point": {
+                  "x": 0.42,
+                  "y": 0.35
+                },
+                "height": 800,
+                "id": 2,
+                "src": "/media/original_images/team.jpg",
+                "width": 1200
+              }
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000014",
+            "type": "quote",
+            "value": {
+              "attribution": "Nadia Rahman",
+              "text": "Good rooms make good days."
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000015",
+            "type": "call_to_action",
+            "value": {
+              "heading": "Read our journal",
+              "link": {
+                "external": false,
+                "href": "/journal/",
+                "label": "Journal"
+              },
+              "text": "Projects, process and studio news."
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000016",
+            "type": "gallery",
+            "value": {
+              "images": [
+                {
+                  "caption": "The studio",
+                  "image": {
+                    "alt": "",
+                    "focal_point": null,
+                    "height": 1000,
+                    "id": 1,
+                    "src": "/media/original_images/studio.jpg",
+                    "width": 1600
+                  }
+                },
+                {
+                  "caption": "",
+                  "image": {
+                    "alt": "Pencil sketches of a kitchen",
+                    "focal_point": null,
+                    "height": 1000,
+                    "id": 3,
+                    "src": "/media/original_images/sketches.jpg",
+                    "width": 800
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "intro": "Who we are and how we work."
+      },
+      "first_published_at": "2026-12-01T09:00:00Z",
+      "hash": "0f029d17f17bafc1962cccd0b26f23a3dad776cf815a5b969b7660555f31d924",
+      "id": "page:6",
+      "last_published_at": "2026-12-10T12:30:00Z",
+      "locale": "en",
+      "path": "/about/",
+      "seo": {
+        "canonical": "https://www.example.com/about/",
+        "description": "Who we are and how we work.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/about/#webpage",
+            "@type": "WebPage",
+            "breadcrumb": {
+              "@id": "https://www.example.com/about/#breadcrumb"
+            },
+            "dateModified": "2026-12-10T12:30:00Z",
+            "datePublished": "2026-12-01T09:00:00Z",
+            "description": "Who we are and how we work.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "About us",
+            "url": "https://www.example.com/about/"
+          },
+          {
+            "@id": "https://www.example.com/about/#breadcrumb",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/",
+                "name": "Home",
+                "position": 1
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/about/",
+                "name": "About us",
+                "position": 2
+              }
+            ]
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "Who we are and how we work.",
+          "image": {
+            "alt": "The Example Co studio",
+            "focal_point": null,
+            "height": 630,
+            "id": 5,
+            "src": "/media/original_images/share-card.jpg",
+            "width": 1200
+          },
+          "title": "About us",
+          "type": "website"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [
+            "/media/original_images/sketches.jpg",
+            "/media/original_images/team.jpg",
+            "/media/original_images/studio.jpg"
+          ],
+          "include": true,
+          "lastmod": "2026-12-10T12:30:00Z"
+        },
+        "title": "About us | Example Co"
+      },
+      "slug": "about",
+      "title": "About us",
+      "type": "pages.StandardPage"
+    },
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        },
+        {
+          "path": "/contact/",
+          "title": "Contact"
+        }
+      ],
+      "data": {
+        "form": {
+          "fields": [
+            {
+              "choices": [],
+              "default": "",
+              "help_text": "",
+              "label": "Your name",
+              "name": "your_name",
+              "required": true,
+              "type": "singleline"
+            },
+            {
+              "choices": [],
+              "default": "",
+              "help_text": "",
+              "label": "Email",
+              "name": "email",
+              "required": true,
+              "type": "email"
+            },
+            {
+              "choices": [
+                "Projects",
+                "Careers"
+              ],
+              "default": "",
+              "help_text": "",
+              "label": "Topic",
+              "name": "topic",
+              "required": false,
+              "type": "dropdown"
+            },
+            {
+              "choices": [],
+              "default": "",
+              "help_text": "",
+              "label": "Message",
+              "name": "message",
+              "required": true,
+              "type": "multiline"
+            }
+          ],
+          "id": 4,
+          "notification": {
+            "subject": "New enquiry from the website",
+            "to": [
+              "hello@example.com"
+            ]
+          },
+          "submit_label": "Send"
+        },
+        "intro": [
+          {
+            "html": "<p>Tell us about your project and we will reply within two working days.</p>",
+            "kind": "html"
+          }
+        ],
+        "thank_you": [
+          {
+            "html": "<p>Thank you. We will be in touch soon.</p>",
+            "kind": "html"
+          }
+        ]
+      },
+      "first_published_at": "2026-12-01T09:00:00Z",
+      "hash": "204b99759f67244c68c30cbe422e38a34c8b04c46025f2b806d0c7614bfff132",
+      "id": "page:4",
+      "last_published_at": "2026-12-02T09:00:00Z",
+      "locale": "en",
+      "path": "/contact/",
+      "seo": {
+        "canonical": "https://www.example.com/contact/",
+        "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/contact/#webpage",
+            "@type": "ContactPage",
+            "breadcrumb": {
+              "@id": "https://www.example.com/contact/#breadcrumb"
+            },
+            "dateModified": "2026-12-02T09:00:00Z",
+            "datePublished": "2026-12-01T09:00:00Z",
+            "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "Contact",
+            "url": "https://www.example.com/contact/"
+          },
+          {
+            "@id": "https://www.example.com/contact/#breadcrumb",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/",
+                "name": "Home",
+                "position": 1
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/contact/",
+                "name": "Contact",
+                "position": 2
+              }
+            ]
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+          "image": {
+            "alt": "The Example Co studio",
+            "focal_point": null,
+            "height": 630,
+            "id": 5,
+            "src": "/media/original_images/share-card.jpg",
+            "width": 1200
+          },
+          "title": "Contact",
+          "type": "website"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [],
+          "include": true,
+          "lastmod": "2026-12-02T09:00:00Z"
+        },
+        "title": "Contact | Example Co"
+      },
+      "slug": "contact",
+      "title": "Contact",
+      "type": "pages.FormPage"
+    },
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        },
+        {
+          "path": "/journal/",
+          "title": "Journal"
+        }
+      ],
+      "data": {
+        "articles": [
+          {
+            "author": {
+              "id": 1,
+              "image": {
+                "alt": "",
+                "focal_point": null,
+                "height": 600,
+                "id": 4,
+                "src": "/media/original_images/portrait.jpg",
+                "width": 600
+              },
+              "name": "Nadia Rahman",
+              "role": "Principal",
+              "url": "https://www.example.com/people/nadia/"
+            },
+            "date": "2026-11-30",
+            "excerpt": "We have moved into a light-filled space by the river.",
+            "id": "page:7",
+            "image": {
+              "alt": "",
+              "focal_point": null,
+              "height": 1000,
+              "id": 1,
+              "src": "/media/original_images/studio.jpg",
+              "width": 1600
+            },
+            "path": "/journal/new-studio/",
+            "title": "Opening our new studio"
+          },
+          {
+            "author": {
+              "id": 1,
+              "image": {
+                "alt": "",
+                "focal_point": null,
+                "height": 600,
+                "id": 4,
+                "src": "/media/original_images/portrait.jpg",
+                "width": 600
+              },
+              "name": "Nadia Rahman",
+              "role": "Principal",
+              "url": "https://www.example.com/people/nadia/"
+            },
+            "date": "2026-10-15",
+            "excerpt": "How we plan rooms around the sun.",
+            "id": "page:8",
+            "image": null,
+            "path": "/journal/natural-light/",
+            "title": "Notes on natural light"
+          }
+        ],
+        "intro": [
+          {
+            "html": "<p>News and notes from the studio.</p>",
+            "kind": "html"
+          }
+        ]
+      },
+      "first_published_at": "2026-12-01T09:00:00Z",
+      "hash": "7a50dc6cb2ae5784329d5d15711d6250d71b837b8b88db9a5e871aaa5ad41c88",
+      "id": "page:5",
+      "last_published_at": "2026-12-03T09:00:00Z",
+      "locale": "en",
+      "path": "/journal/",
+      "seo": {
+        "canonical": "https://www.example.com/journal/",
+        "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/journal/#webpage",
+            "@type": "CollectionPage",
+            "breadcrumb": {
+              "@id": "https://www.example.com/journal/#breadcrumb"
+            },
+            "dateModified": "2026-12-03T09:00:00Z",
+            "datePublished": "2026-12-01T09:00:00Z",
+            "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "Journal",
+            "url": "https://www.example.com/journal/"
+          },
+          {
+            "@id": "https://www.example.com/journal/#breadcrumb",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/",
+                "name": "Home",
+                "position": 1
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/journal/",
+                "name": "Journal",
+                "position": 2
+              }
+            ]
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+          "image": {
+            "alt": "The Example Co studio",
+            "focal_point": null,
+            "height": 630,
+            "id": 5,
+            "src": "/media/original_images/share-card.jpg",
+            "width": 1200
+          },
+          "title": "Journal",
+          "type": "website"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [],
+          "include": true,
+          "lastmod": "2026-12-03T09:00:00Z"
+        },
+        "title": "Journal | Example Co"
+      },
+      "slug": "journal",
+      "title": "Journal",
+      "type": "pages.ArticleIndexPage"
+    },
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        },
+        {
+          "path": "/journal/",
+          "title": "Journal"
+        },
+        {
+          "path": "/journal/natural-light/",
+          "title": "Notes on natural light"
+        }
+      ],
+      "data": {
+        "author": {
+          "id": 1,
+          "image": {
+            "alt": "",
+            "focal_point": null,
+            "height": 600,
+            "id": 4,
+            "src": "/media/original_images/portrait.jpg",
+            "width": 600
+          },
+          "name": "Nadia Rahman",
+          "role": "Principal",
+          "url": "https://www.example.com/people/nadia/"
+        },
+        "body": [
+          {
+            "id": "00000000-0000-4000-8000-000000000031",
+            "type": "quote",
+            "value": {
+              "attribution": "",
+              "text": "Follow the light."
+            }
+          }
+        ],
+        "date": "2026-10-15",
+        "excerpt": "How we plan rooms around the sun.",
+        "image": null
+      },
+      "first_published_at": "2026-10-15T09:00:00Z",
+      "hash": "f11bb4b9cf38396414327eccca82937a19dc57c18be1a638797b4b9ccc11fd1e",
+      "id": "page:8",
+      "last_published_at": "2026-10-15T09:00:00Z",
+      "locale": "en",
+      "path": "/journal/natural-light/",
+      "seo": {
+        "canonical": "https://www.example.com/journal/natural-light/",
+        "description": "How we plan rooms around the sun.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/journal/natural-light/#webpage",
+            "@type": "WebPage",
+            "breadcrumb": {
+              "@id": "https://www.example.com/journal/natural-light/#breadcrumb"
+            },
+            "dateModified": "2026-10-15T09:00:00Z",
+            "datePublished": "2026-10-15T09:00:00Z",
+            "description": "How we plan rooms around the sun.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "Notes on natural light",
+            "url": "https://www.example.com/journal/natural-light/"
+          },
+          {
+            "@id": "https://www.example.com/journal/natural-light/#breadcrumb",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/",
+                "name": "Home",
+                "position": 1
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/journal/",
+                "name": "Journal",
+                "position": 2
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/journal/natural-light/",
+                "name": "Notes on natural light",
+                "position": 3
+              }
+            ]
+          },
+          {
+            "@id": "https://www.example.com/journal/natural-light/#article",
+            "@type": "Article",
+            "author": {
+              "@id": "https://www.example.com/#/person/1"
+            },
+            "dateModified": "2026-10-15T09:00:00Z",
+            "datePublished": "2026-10-15",
+            "description": "How we plan rooms around the sun.",
+            "headline": "Notes on natural light",
+            "inLanguage": "en",
+            "mainEntityOfPage": {
+              "@id": "https://www.example.com/journal/natural-light/#webpage"
+            },
+            "publisher": {
+              "@id": "https://www.example.com/#organization"
+            }
+          },
+          {
+            "@id": "https://www.example.com/#/person/1",
+            "@type": "Person",
+            "image": {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.example.com/media/original_images/portrait.jpg",
+              "height": 600,
+              "url": "https://www.example.com/media/original_images/portrait.jpg",
+              "width": 600
+            },
+            "jobTitle": "Principal",
+            "name": "Nadia Rahman",
+            "url": "https://www.example.com/people/nadia/"
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "How we plan rooms around the sun.",
+          "image": {
+            "alt": "The Example Co studio",
+            "focal_point": null,
+            "height": 630,
+            "id": 5,
+            "src": "/media/original_images/share-card.jpg",
+            "width": 1200
+          },
+          "title": "Notes on natural light",
+          "type": "article"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [],
+          "include": true,
+          "lastmod": "2026-10-15T09:00:00Z"
+        },
+        "title": "Notes on natural light | Example Co"
+      },
+      "slug": "natural-light",
+      "title": "Notes on natural light",
+      "type": "pages.ArticlePage"
+    },
+    {
+      "breadcrumbs": [
+        {
+          "path": "/",
+          "title": "Home"
+        },
+        {
+          "path": "/journal/",
+          "title": "Journal"
+        },
+        {
+          "path": "/journal/new-studio/",
+          "title": "Opening our new studio"
+        }
+      ],
+      "data": {
+        "author": {
+          "id": 1,
+          "image": {
+            "alt": "",
+            "focal_point": null,
+            "height": 600,
+            "id": 4,
+            "src": "/media/original_images/portrait.jpg",
+            "width": 600
+          },
+          "name": "Nadia Rahman",
+          "role": "Principal",
+          "url": "https://www.example.com/people/nadia/"
+        },
+        "body": [
+          {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "type": "paragraph",
+            "value": {
+              "content": [
+                {
+                  "html": "<p>After two years of planning, we have moved.</p>",
+                  "kind": "html"
+                }
+              ]
+            }
+          }
+        ],
+        "date": "2026-11-30",
+        "excerpt": "We have moved into a light-filled space by the river.",
+        "image": {
+          "alt": "",
+          "focal_point": null,
+          "height": 1000,
+          "id": 1,
+          "src": "/media/original_images/studio.jpg",
+          "width": 1600
+        }
+      },
+      "first_published_at": "2026-11-30T09:00:00Z",
+      "hash": "76d8993de8cb16629d49930197c95d58a263d409b0214a1f9927bad203e20b23",
+      "id": "page:7",
+      "last_published_at": "2026-11-30T09:00:00Z",
+      "locale": "en",
+      "path": "/journal/new-studio/",
+      "seo": {
+        "canonical": "https://www.example.com/journal/new-studio/",
+        "description": "We have moved into a light-filled space by the river.",
+        "jsonld": [
+          {
+            "@id": "https://www.example.com/journal/new-studio/#webpage",
+            "@type": "WebPage",
+            "breadcrumb": {
+              "@id": "https://www.example.com/journal/new-studio/#breadcrumb"
+            },
+            "dateModified": "2026-11-30T09:00:00Z",
+            "datePublished": "2026-11-30T09:00:00Z",
+            "description": "We have moved into a light-filled space by the river.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.example.com/#website"
+            },
+            "name": "Opening our new studio",
+            "primaryImageOfPage": {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.example.com/media/original_images/studio.jpg",
+              "height": 1000,
+              "url": "https://www.example.com/media/original_images/studio.jpg",
+              "width": 1600
+            },
+            "url": "https://www.example.com/journal/new-studio/"
+          },
+          {
+            "@id": "https://www.example.com/journal/new-studio/#breadcrumb",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/",
+                "name": "Home",
+                "position": 1
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/journal/",
+                "name": "Journal",
+                "position": 2
+              },
+              {
+                "@type": "ListItem",
+                "item": "https://www.example.com/journal/new-studio/",
+                "name": "Opening our new studio",
+                "position": 3
+              }
+            ]
+          },
+          {
+            "@id": "https://www.example.com/journal/new-studio/#article",
+            "@type": "Article",
+            "author": {
+              "@id": "https://www.example.com/#/person/1"
+            },
+            "dateModified": "2026-11-30T09:00:00Z",
+            "datePublished": "2026-11-30",
+            "description": "We have moved into a light-filled space by the river.",
+            "headline": "Opening our new studio",
+            "image": {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.example.com/media/original_images/studio.jpg",
+              "height": 1000,
+              "url": "https://www.example.com/media/original_images/studio.jpg",
+              "width": 1600
+            },
+            "inLanguage": "en",
+            "mainEntityOfPage": {
+              "@id": "https://www.example.com/journal/new-studio/#webpage"
+            },
+            "publisher": {
+              "@id": "https://www.example.com/#organization"
+            }
+          },
+          {
+            "@id": "https://www.example.com/#/person/1",
+            "@type": "Person",
+            "image": {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.example.com/media/original_images/portrait.jpg",
+              "height": 600,
+              "url": "https://www.example.com/media/original_images/portrait.jpg",
+              "width": 600
+            },
+            "jobTitle": "Principal",
+            "name": "Nadia Rahman",
+            "url": "https://www.example.com/people/nadia/"
+          }
+        ],
+        "llms": {
+          "include": true
+        },
+        "og": {
+          "description": "We have moved into a light-filled space by the river.",
+          "image": {
+            "alt": "",
+            "focal_point": null,
+            "height": 1000,
+            "id": 1,
+            "src": "/media/original_images/studio.jpg",
+            "width": 1600
+          },
+          "title": "Opening our new studio",
+          "type": "article"
+        },
+        "robots": {
+          "follow": true,
+          "index": true
+        },
+        "sitemap": {
+          "images": [
+            "/media/original_images/studio.jpg"
+          ],
+          "include": true,
+          "lastmod": "2026-11-30T09:00:00Z"
+        },
+        "title": "Opening our new studio | Example Co"
+      },
+      "slug": "new-studio",
+      "title": "Opening our new studio",
+      "type": "pages.ArticlePage"
+    }
+  ],
+  "missing": [],
+  "schema_version": 1
+}

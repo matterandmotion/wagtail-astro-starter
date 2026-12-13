@@ -1,0 +1,11 @@
+{
+  "hash": "495363747c49fee57d864323c6b68577b7ac9b56706ba7f6c68d6784a6842614",
+  "items": [
+    {
+      "from": "/old-about/",
+      "status": 301,
+      "to": "/about/"
+    }
+  ],
+  "schema_version": 1
+}

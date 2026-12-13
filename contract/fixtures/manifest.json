@@ -1,0 +1,46 @@
+{
+  "count": 6,
+  "entries": [
+    {
+      "hash": "624ed07a2c3e8d1c836d92656165b9632f2fc9337a251cb4a0266436543bdd88",
+      "id": "page:3",
+      "path": "/",
+      "type": "pages.HomePage"
+    },
+    {
+      "hash": "0f029d17f17bafc1962cccd0b26f23a3dad776cf815a5b969b7660555f31d924",
+      "id": "page:6",
+      "path": "/about/",
+      "type": "pages.StandardPage"
+    },
+    {
+      "hash": "204b99759f67244c68c30cbe422e38a34c8b04c46025f2b806d0c7614bfff132",
+      "id": "page:4",
+      "path": "/contact/",
+      "type": "pages.FormPage"
+    },
+    {
+      "hash": "7a50dc6cb2ae5784329d5d15711d6250d71b837b8b88db9a5e871aaa5ad41c88",
+      "id": "page:5",
+      "path": "/journal/",
+      "type": "pages.ArticleIndexPage"
+    },
+    {
+      "hash": "f11bb4b9cf38396414327eccca82937a19dc57c18be1a638797b4b9ccc11fd1e",
+      "id": "page:8",
+      "path": "/journal/natural-light/",
+      "type": "pages.ArticlePage"
+    },
+    {
+      "hash": "76d8993de8cb16629d49930197c95d58a263d409b0214a1f9927bad203e20b23",
+      "id": "page:7",
+      "path": "/journal/new-studio/",
+      "type": "pages.ArticlePage"
+    }
+  ],
+  "full_rebuild_token": "1:0",
+  "generated_at": "2026-12-14T10:00:00Z",
+  "globals_hash": "f3570e6fe41981fbf5e07a6d0b31e6c6aa08de390bb76c60a0882a994cb619b8",
+  "redirects_hash": "495363747c49fee57d864323c6b68577b7ac9b56706ba7f6c68d6784a6842614",
+  "schema_version": 1
+}

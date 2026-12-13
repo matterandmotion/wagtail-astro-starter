@@ -1,0 +1,163 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+class Snapshot(models.Model):
+    """The stored, serialized form of one thing the frontend fetches.
+
+    One row per live routable page (`page:{pk}`) plus one row each for
+    `globals` and `redirects`. The manifest is built from these rows alone,
+    so it stays cheap however large the site is.
+    """
+
+    class Kind(models.TextChoices):
+        ENTRY = "entry", "Entry"
+        GLOBALS = "globals", "Globals"
+        REDIRECTS = "redirects", "Redirects"
+
+    key = models.CharField(max_length=64, unique=True)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    content_type = models.CharField(max_length=100, blank=True)
+    path = models.TextField(blank=True)
+    payload = models.JSONField()
+    hash = models.CharField(max_length=64)
+    # Keys of other entries whose payload embeds this one (e.g. an article's
+    # index page). Stored so they can still be found after this entry is gone.
+    embedded_in = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["kind", "path"])]
+
+    def __str__(self):
+        return self.key
+
+
+class DirtyKey(models.Model):
+    """A snapshot key that must be regenerated before the next manifest.
+
+    Every mark gets a fresh token, so a key marked again while it is being
+    regenerated stays dirty and is processed once more.
+    """
+
+    key = models.CharField(max_length=64, unique=True)
+    token = models.UUIDField(default=uuid.uuid4)
+    marked_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.key
+
+
+class ChangedPath(models.Model):
+    """A site path whose entry was added, changed or removed, not yet handed to a deployment.
+
+    Recorded together with the snapshot change. The next deployment takes
+    every recorded path, and announces them through IndexNow once its build
+    has succeeded and the change is public.
+    """
+
+    path = models.TextField(unique=True)
+
+    def __str__(self):
+        return self.path
+
+
+class HeadlessState(models.Model):
+    """Singleton holding the counter behind the manifest's `full_rebuild_token`."""
+
+    full_rebuild_counter = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "headless state"
+
+    def __str__(self):
+        return f"Full rebuild counter {self.full_rebuild_counter}"
+
+    @classmethod
+    def load(cls) -> HeadlessState:
+        state, _ = cls.objects.get_or_create(pk=1)
+        return state
+
+
+class Deployment(models.Model):
+    """One request to rebuild and deploy the frontend through the Cloudflare deploy hook."""
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        TRIGGERING = "triggering", "Triggering"
+        SKIPPED = "skipped", "Skipped (no deploy hook configured)"
+        DEDUPLICATED = "deduplicated", "Merged into a queued build"
+        QUEUED = "queued", "Queued"
+        BUILDING = "building", "Building"
+        SUCCEEDED = "succeeded", "Succeeded"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+        ERROR = "error", "Could not trigger"
+
+    # A build has been requested from Cloudflare and its outcome is still unknown.
+    PENDING_STATUSES = (Status.QUEUED, Status.DEDUPLICATED, Status.BUILDING)
+
+    reason = models.CharField(max_length=255)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.SCHEDULED)
+    full_rebuild = models.BooleanField(default=False)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    requested_at = models.DateTimeField(auto_now_add=True)
+    triggered_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    build_uuid = models.UUIDField(null=True, blank=True)
+    build_outcome = models.CharField(max_length=32, blank=True)
+    message = models.TextField(blank=True)
+    # Paths of entries added, changed or removed since the previous deployment
+    # was triggered; announced through IndexNow after a successful build.
+    changed_paths = models.JSONField(default=list, blank=True)
+    changes_announced = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-requested_at", "-pk"]
+        constraints = [
+            # Debounce: changes made while a build is scheduled join that build.
+            models.UniqueConstraint(
+                fields=["status"],
+                condition=Q(status="scheduled"),
+                name="headless_one_scheduled_deployment",
+            )
+        ]
+        permissions = [("trigger_deployment", "Can trigger site rebuilds")]
+
+    def __str__(self):
+        return f"{self.get_status_display()}: {self.reason}"
+
+    @property
+    def is_finished(self) -> bool:
+        return self.status not in (
+            self.Status.SCHEDULED,
+            self.Status.TRIGGERING,
+            *self.PENDING_STATUSES,
+        )
+
+
+class FormIntake(models.Model):
+    """Records each delivered submission id so retried deliveries are stored once."""
+
+    submission_id = models.UUIDField(primary_key=True)
+    page = models.ForeignKey("wagtailcore.Page", on_delete=models.CASCADE, related_name="+")
+    # Kept when an editor deletes the submission, so a late retry does not resurrect it.
+    form_submission = models.ForeignKey(
+        "wagtailforms.FormSubmission",
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return str(self.submission_id)
