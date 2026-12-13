@@ -32,9 +32,10 @@ export default defineConfig({
       // Wagtail uploads land here; the Worker serves them at /media/*.
       MEDIA: bindings.r2({ name: `${SITE}-media` }),
       ...(CMS_URL ? { CMS_URL: bindings.text(CMS_URL) } : {}),
-      // The backend's headless API token (HEADLESS_BUILD_TOKEN, the value of
-      // CMS_BUILD_TOKEN) for previews. Its own name: the adapter copies
-      // .dev.vars secrets into process.env, and must not replace the build's.
+      // The backend's preview-only token (HEADLESS_PREVIEW_TOKEN: previews and
+      // globals only), so the Worker never holds the build token. Its own name:
+      // the adapter copies .dev.vars secrets into process.env, and must not
+      // replace the build's CMS_BUILD_TOKEN.
       CMS_PREVIEW_TOKEN: bindings.secret(),
       TURNSTILE_SECRET_KEY: bindings.secret(),
       // Shared with the backend (FORMS_SIGNING_SECRET there) to sign deliveries.

@@ -2,7 +2,8 @@
 # .dev.vars, which git ignores. In production set them on the Worker instead
 # (see README.md, "Per-site setup"); never commit real values.
 
-# The backend's headless API token (HEADLESS_BUILD_TOKEN), for /api/preview/.
+# The backend's preview-only API token (HEADLESS_PREVIEW_TOKEN), for /api/preview/.
+# It can read previews and globals only, never the rest of the API.
 # With the mock CMS (`pnpm mock-cms`): mock-token
 CMS_PREVIEW_TOKEN=replace-me
 

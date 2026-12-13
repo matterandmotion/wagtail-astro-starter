@@ -80,7 +80,7 @@ Per-site values are at the top of `cloudflare.config.ts` (`SITE`,
 | `EMAIL` | send email | Cloudflare Email Service, sender `FORMS_FROM_EMAIL` only |
 | `CMS_URL` | text | from the build environment |
 | `FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`, `FORMS_DEAD_LETTER_QUEUE` | text | from the per-site block |
-| `CMS_PREVIEW_TOKEN` | secret | the backend's `HEADLESS_BUILD_TOKEN` |
+| `CMS_PREVIEW_TOKEN` | secret | the backend's `HEADLESS_PREVIEW_TOKEN` (previews and globals only) |
 | `TURNSTILE_SECRET_KEY` | secret | Turnstile secret key |
 | `FORMS_SIGNING_SECRET` | secret | the backend's `FORMS_SIGNING_SECRET` |
 
