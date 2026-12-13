@@ -26,7 +26,7 @@ and the next build is a full one.
 | --- | --- | --- |
 | `Missing CMS_URL` or `Missing CMS_BUILD_TOKEN` | build variables not set | set them in Workers Builds › Build variables and secrets |
 | `timed out after` / `network error`, after retries | backend unreachable | see [Backend not waking](#backend-not-waking); then **Rebuild now** |
-| `HTTP 401 (unauthorized` | `CMS_BUILD_TOKEN` ≠ backend `HEADLESS_BUILD_TOKEN` | copy the value from `/srv/sites/X/shared/.env` into the build secret |
+| `HTTP 401 (unauthorized` | `CMS_BUILD_TOKEN` ≠ backend `HEADLESS_BUILD_TOKEN` | copy the value from `/etc/wagtail-sites/env/X.env` into the build secret |
 | `HTTP 500 (server_error` | the backend raised an exception | backend logs (`Headless API request failed`); fix, then rebuild |
 | `HTTP 502`, `HTTP 504` | Nginx could not reach the backend | see [Backend not waking](#backend-not-waking) |
 | `speaks schema_version` | backend and frontend on different contract versions | deploy the matching backend or frontend ([UPGRADING.md](UPGRADING.md#the-contract)) |
@@ -131,7 +131,7 @@ show "CMS unavailable", deliveries retry.
    and `systemctl --failed`.
 2. `journalctl -u site-X-web -n 100`. Common causes:
    - `Missing required environment variables: …` after editing
-     `shared/.env`: fill them in;
+     `/etc/wagtail-sites/env/X.env`: fill them in (`sudoedit`);
    - killed for memory (`MemoryMax`): raise `WEB_MEMORY_HIGH/MAX` in
      `/etc/wagtail-sites/sites/X.conf`, then redeploy the live ref;
    - a failed migration or deploy: `journalctl -t site-X-deploy`.
@@ -190,7 +190,7 @@ site's socket and timers, `pg_restore` the dump, start them again. Then:
 ## Rotating secrets
 
 Generate values with `openssl rand -hex 32`. After editing
-`/srv/sites/X/shared/.env`, run `sudo systemctl try-restart site-X-web`.
+`/etc/wagtail-sites/env/X.env` (`sudoedit`), run `sudo systemctl try-restart site-X-web`.
 
 | Secret | Steps | Effect in between |
 | --- | --- | --- |

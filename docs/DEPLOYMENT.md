@@ -76,7 +76,8 @@ first if it is new). In short:
    `HEADLESS_PREVIEW_TOKEN` and `FORMS_SIGNING_SECRET` and prints what is
    left to do.
 3. Add the printed read-only key to the repository as a deploy key.
-4. In `/srv/sites/example_co/shared/.env` fill in:
+4. Fill in the site's env file with `sudoedit /etc/wagtail-sites/env/example_co.env`
+   (root-owned, readable by the site; the site itself cannot change it):
 
    | Variable | Value |
    | --- | --- |
@@ -145,7 +146,7 @@ same-zone source.
    and copy its URL. It is a credential: anyone with it can start builds.
 2. Create a **user API token** (My Profile › API Tokens) with the account
    permission **Workers CI Read**.
-3. In `/srv/sites/example_co/shared/.env` set `CLOUDFLARE_DEPLOY_HOOK_URL`,
+3. In `/etc/wagtail-sites/env/example_co.env` (`sudoedit`) set `CLOUDFLARE_DEPLOY_HOOK_URL`,
    `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, then
    `sudo systemctl try-restart site-example_co-web`.
 
@@ -183,7 +184,7 @@ custom domain can be added.
    (`https://www.example.com`, no port, no path). The live host rule in
    `_headers` depends on it.
 4. **Backend**: set `FRONTEND_URL=https://www.example.com` in
-   `/srv/sites/example_co/shared/.env` and run
+   `/etc/wagtail-sites/env/example_co.env` (`sudoedit`) and run
    `sudo systemctl try-restart site-example_co-web`. Previews and admin media
    links now use the production domain (media paths do not change).
 5. **Settings › Go-live checklist**: review the checks (required: production

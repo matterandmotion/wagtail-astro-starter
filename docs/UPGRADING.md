@@ -178,15 +178,7 @@ changelog and trusted publishing on `v*` tags. When it is:
 
 ## Release-specific steps
 
-Each starter release adds its entry here, newest first.
-
-### Next release
-
-- **Before deploying:** run `sudo ops/host/bootstrap.sh` on every VPS. The
-  host copies of `deploy.sh` and `install-site-units` changed: deploys now
-  ship `packages/` (the SEO package), and the `publish` and `sync` timers are
-  replaced by one `tick` timer (removed automatically on deploy).
-- **Before deploying:** sites provisioned before `HEADLESS_PREVIEW_TOKEN`
-  existed: add it to `/srv/sites/<site>/shared/.env` (`openssl rand -hex 32`)
-  and set the Worker secret `CMS_PREVIEW_TOKEN` to the same value. The Worker
-  then no longer holds the build token.
+Each starter release adds its entry here, newest first: anything an
+operator must do by hand when rolling that release out (re-running
+`ops/host/bootstrap.sh`, new secrets, one-off commands). There is no release
+yet.
