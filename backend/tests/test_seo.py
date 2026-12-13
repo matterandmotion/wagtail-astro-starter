@@ -231,10 +231,21 @@ class TestGoLiveChecks:
 
         assert SiteStatusSettings.objects.get().status == SiteStatus.STAGING
 
+    def test_untracked_builds_block_going_live(self, home, admin_client, settings):
+        # Without build tracking nobody would notice the live site's builds failing.
+        settings.CLOUDFLARE_DEPLOY_HOOK_URL = "https://hooks.example.com/deploy"
+        settings.CLOUDFLARE_API_TOKEN = ""
+        check = self.starter_checks(admin_client)["Build results are tracked"]
+        assert (check.required, check.passed) == (True, False)
+
+        admin_client.post(self.URL, {"action": "go_live"})
+
+        assert SiteStatusSettings.objects.get().status == SiteStatus.STAGING
+
     def test_recommendations(self, home, admin_client, settings):
         settings.CLOUDFLARE_DEPLOY_HOOK_URL = "https://hooks.example.com/deploy"
         checks = self.starter_checks(admin_client)
-        assert [check.required for check in checks.values()] == [True, False, False, False]
+        assert [check.required for check in checks.values()] == [True, True, False, False]
         assert not any(check.passed for check in list(checks.values())[1:])
         assert "FRONTEND_URL is https://staging.example.com" in (
             checks["Previews open on the production domain"].help_text

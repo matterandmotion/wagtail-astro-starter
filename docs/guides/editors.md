@@ -62,15 +62,18 @@ and no analytics run.
 ## Deployments
 
 **Deployments** in the main menu lists recent rebuilds: when they were
-requested, why, and how they went. The dashboard shows the latest one.
+requested, why, and how they went. The dashboard shows the latest one, and
+says "The website was not updated" when the latest rebuild failed.
 
 | Status | Meaning |
 | --- | --- |
 | Scheduled | waiting for the short delay after the last change |
 | Triggering, Queued, Building | the website is being rebuilt |
 | Merged into a queued build | your change joined a rebuild that was already waiting |
+| Waiting to retry | Cloudflare could not be reached; it tries again within 15 minutes |
 | Succeeded | the website shows your changes |
 | Failed, Could not trigger | the website still shows the previous version; tell your developer |
+| Status unknown | the rebuild was started, but this site cannot check how it went; tell your developer |
 | Cancelled | the rebuild was stopped in Cloudflare |
 | Skipped | no rebuild is set up for this environment |
 
@@ -80,6 +83,11 @@ Buttons (for users allowed to trigger rebuilds):
   once the problem is fixed.
 - **Full rebuild**: rebuild every page instead of only the changed ones. Use
   it if something on the website looks out of date.
+
+**Redirects the website ignores** (on the same page) lists redirects that
+cannot work, each with the reason: most often, a live page already has that
+address. A page always wins over a redirect, as it does in the CMS itself;
+delete the redirect or move the page.
 
 ## Staging and going live
 
@@ -107,7 +115,7 @@ allowed to change the site status see these buttons.
 | Footer | the footer text and social profiles |
 | Tracking & consent | Google Analytics 4, Google Tag Manager and Meta Pixel IDs, and the optional consent banner |
 | Images | image quality for resized images (default 85) |
-| Redirects | old addresses that forward to new ones; moving a page creates one automatically (at most 2,000 in total) |
+| Redirects | old addresses that forward to new ones; moving a page creates one automatically (at most 2,000 in total). A redirect from the address of a live page is ignored: the page wins |
 
 **Tracking.** Enter only the IDs (`G-…`, `GTM-…`, the numeric pixel ID).
 If Google Tag Manager already loads GA4, leave the GA4 field empty, or every
@@ -125,7 +133,10 @@ message and the email notification settings (recipients and subject).
   after. The visitor never waits for the CMS.
 - Submissions appear under **Forms** in the main menu and on the form page
   itself. A submission may appear there a little later than its email.
+- A form needs at least one field before it can be published.
 - Changing a form's fields affects new submissions only. Submissions are
-  usually stored within seconds, but one still on its way when you remove or
-  rename a field may no longer fit the form. It is then missing from the
-  CMS, but its notification email was sent and the website's logs keep it.
+  usually stored within seconds, but one still on its way when you change,
+  unpublish or delete the form may no longer fit it. It is stored anyway,
+  with the data as the visitor sent it, and listed under **Reports › Form
+  submissions to review** (the dashboard says how many are waiting). Check
+  it, contact the visitor if needed, then **Mark as reviewed**.

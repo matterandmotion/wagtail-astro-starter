@@ -157,7 +157,9 @@ export async function startMockCms(options = {}) {
 
   /**
    * POST forms/{pk}/submissions: signed by the Worker's queue consumer, no
-   * bearer token (contract). Field values are not validated here.
+   * bearer token (contract). Field values are not validated here. Like the
+   * backend, a signed, well-formed submission is always stored; one for a
+   * page that is not a form is flagged for review.
    * @returns {[number, unknown]}
    */
   function submit(/** @type {string} */ pk, /** @type {import('node:http').IncomingHttpHeaders} */ headers, /** @type {string} */ body) {
@@ -168,8 +170,6 @@ export async function startMockCms(options = {}) {
     if (!fresh || given.length !== expected.length || !timingSafeEqual(given, expected)) {
       return [401, { error: { code: 'bad_signature', message: 'Bad signature or stale timestamp' } }];
     }
-    const page = data.entries.get(`page:${pk}`);
-    if (page?.type !== 'pages.FormPage') return [404, { error: { code: 'form_not_found', message: 'No such form' } }];
     /** @type {Json} */
     let payload;
     try {
@@ -181,8 +181,9 @@ export async function startMockCms(options = {}) {
       return [400, { error: { code: 'invalid_payload', message: 'submission_id and data are required' } }];
     }
     if (submissions.has(payload.submission_id)) return [200, { submission_id: payload.submission_id, status: 'duplicate' }];
-    submissions.set(payload.submission_id, { form_id: Number(pk), ...payload });
-    return [201, { submission_id: payload.submission_id, status: 'stored' }];
+    const review = data.entries.get(`page:${pk}`)?.type === 'pages.FormPage' ? null : 'form_missing';
+    submissions.set(payload.submission_id, { form_id: Number(pk), review, ...payload });
+    return [201, { submission_id: payload.submission_id, status: 'stored', review }];
   }
 
   /** Applies a failure that changes the body of an otherwise valid response. */

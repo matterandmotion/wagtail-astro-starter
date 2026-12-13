@@ -40,8 +40,9 @@ export async function createBackend({ workDir, env: extraEnv = {}, server = 'run
     HEADLESS_PREVIEW_TOKEN: PREVIEW_TOKEN,
     FORMS_SIGNING_SECRET: SIGNING_SECRET,
     ALLOWED_HOSTS: 'localhost,127.0.0.1,testserver',
-    // No real Cloudflare: the hook is a local stand-in (lib/hook.mjs), and
-    // without API credentials no build status is ever fetched.
+    // No real Cloudflare: the hook and the build status API are a local
+    // stand-in (lib/hook.mjs) when a suite passes its URLs and credentials;
+    // otherwise no build is triggered and no build status is fetched.
     CLOUDFLARE_DEPLOY_HOOK_URL: '',
     CLOUDFLARE_ACCOUNT_ID: '',
     CLOUDFLARE_API_TOKEN: '',
@@ -139,7 +140,7 @@ export async function createBackend({ workDir, env: extraEnv = {}, server = 'run
 
 /** @typedef {Awaited<ReturnType<typeof createBackend>>} Backend */
 
-/** Migrates and seeds the demo content, then runs the tasks seeding queued. */
+/** Migrates and seeds the demo content (seed_demo runs the tasks it queues). */
 export async function setUpBackend(/** @type {Backend} */ backend) {
   await backend.manage(['migrate', '--noinput']);
   await backend.manage(['seed_demo']);

@@ -9,7 +9,7 @@ plus a small Worker for what cannot be static:
 | `/media/*` | Wagtail uploads from the site's private R2 bucket | `src/lib/media.ts` |
 | `/api/preview/` | Wagtail previews, rendered per request | `src/pages/api/preview.astro`, `src/lib/preview.ts` |
 | `/api/forms/{id}/` | form submissions (Turnstile, validation, email, queue) | `src/pages/api/forms/[id].ts`, `src/lib/forms/` |
-| queue consumers | deliver submissions to Wagtail; alert on dead letters | `src/lib/forms/consumer.ts` |
+| queue consumers | deliver submissions to Wagtail; keep dead letters in R2 and alert | `src/lib/forms/consumer.ts` |
 
 `src/worker.ts` is the Worker's entrypoint: it answers `/media/*` itself and
 hands everything else to Astro, and it runs the queue consumers. Static files
@@ -32,9 +32,10 @@ fixtures in `test/fixtures/`, previews for the token `preview-{page pk}`
 (e.g. `/api/preview/?content_type=pages.standardpage&token=preview-4`) and
 checks form deliveries like the backend.
 
-- `pnpm dev`: Astro dev server. `/media/*` is proxied to Django at `CMS_URL`
-  (its local file storage), so set `IMAGE_TRANSFORMS=off` in `.env`: there is
-  no `/cdn-cgi/image/` locally.
+- `pnpm dev`: Astro dev server. It syncs the content from `CMS_URL` on start
+  (no separate `astro sync` needed, also on a fresh checkout). `/media/*` is
+  proxied to Django at `CMS_URL` (its local file storage), so set
+  `IMAGE_TRANSFORMS=off` in `.env`: there is no `/cdn-cgi/image/` locally.
 - `pnpm build && pnpm preview`: the built Worker in workerd, with local
   simulations of R2, the queues and the email binding (nothing is sent).
   `/media/*` reads the local R2 bucket; put a file there with
@@ -51,7 +52,7 @@ runs no code that uses them.
 | --- | --- |
 | `pnpm check` | `astro check` and `tsc` (types include the Worker's `Env`, generated from `cloudflare.config.ts` into `.cloudflare/types/`) |
 | `pnpm test` | unit and integration tests (vitest) |
-| `pnpm build:mock` | build plus the gates: links, assets, SEO/indexing, Worker bundle |
+| `pnpm build:mock` | build plus the gates: links, redirects, assets, SEO/indexing, Worker bundle |
 | `pnpm test:incremental` | proves incremental builds end to end |
 | `pnpm contract:check` | validates `../contract/fixtures/` against the schemas |
 
@@ -59,6 +60,9 @@ runs no code that uses them.
 
 Per-site values are at the top of `cloudflare.config.ts` (`SITE`,
 `FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`); the rest derives from them.
+`FORMS_ALERT_EMAIL` is how anyone hears of a submission the CMS could not
+store: the build warns while it is empty, and fails once the site is live
+and has a form page.
 
 **Build variables** (`.env` locally, Workers Builds variables in production):
 
@@ -77,6 +81,7 @@ Per-site values are at the top of `cloudflare.config.ts` (`SITE`,
 | --- | --- | --- |
 | `MEDIA` | R2 bucket `<site>-media` | Wagtail's media storage |
 | `FORMS_QUEUE` | queue `<site>-forms` | submissions waiting for delivery to Wagtail |
+| `FORMS_DEAD_LETTERS` | queue `<site>-forms-dlq` | submissions the backend will never accept (sent there at once) |
 | `EMAIL` | send email | Cloudflare Email Service, sender `FORMS_FROM_EMAIL` only |
 | `CMS_URL` | text | from the build environment |
 | `FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`, `FORMS_DEAD_LETTER_QUEUE` | text | from the per-site block |
@@ -101,7 +106,9 @@ encoded slashes). Responses carry the object's `Content-Type`, `ETag`,
 `If-Modified-Since` give 304, a single `Range` gives 206 (416 when outside the
 file). Files up to 16 MiB are kept in the edge cache (Cache API) to save R2
 reads. On hosts other than the production host of a live site, media is
-`X-Robots-Tag: noindex`. An R2 failure is a 503 that is not cached.
+`X-Robots-Tag: noindex`; the header is set on each response and never cached,
+so going live takes effect at once. An R2 failure is a 503 that is not
+cached.
 
 ### Previews
 
@@ -137,12 +144,22 @@ submitter's email as Reply-To and the values as plain text.
 
 The queue consumer posts each submission to
 `{CMS_URL}/api/headless/v1/forms/{id}/submissions`, signed afresh on every
-attempt. 2xx is done; 400 and 404 are permanent (acked and logged with the
-submission as `forms.delivery_permanent_failure`); anything else (401, 5xx,
-timeouts, the backend down) is retried after 1, 2, 4 … minutes up to an hour,
-12 retries over about 7 hours. Then the message goes to the dead letter
-queue, whose consumer logs it in full and emails one alert per batch to
-`FORMS_ALERT_EMAIL` (when set).
+attempt. 2xx is done (the backend stores every signed, well-formed
+submission, flagging for review those whose form has changed or gone). 400
+(malformed) and 404 are permanent: logged as
+`forms.delivery_permanent_failure` and sent straight to the dead letter queue
+through `FORMS_DEAD_LETTERS`. Anything else (401, 5xx, timeouts, the backend
+down) is retried after 1, 2, 4 … minutes up to an hour, 12 retries over about
+7 hours, then dead-lettered by the queue.
+
+The dead letter consumer writes each submission to the `MEDIA` bucket under
+`form-dead-letters/{date}/{submission_id}.json` (outside `media/`, so never
+served), logs it in full and emails one alert per batch to
+`FORMS_ALERT_EMAIL`, with the R2 keys. If the alert cannot be sent, the batch
+is retried after 5, 10, 20 … minutes (capped at 12 hours, 10 retries); the
+last delivery acks with `forms.dead_letter_given_up`. With no alert address
+it acks once the submissions are archived. The retry limits live in
+`cloudflare.config.ts` and `src/lib/forms/queues.ts`, kept equal by a test.
 
 **The form registry.** The form endpoint needs each form's fields, recipients
 and page path, which must never be public. The pages loader writes them to
@@ -152,7 +169,18 @@ imports it. The Worker bundle is rebuilt on every build, so it always has the
 current forms, while prerendered pages do not depend on the registry and are
 not re-rendered when it changes (`pnpm test:incremental`, step 3b). The
 globals loader writes `src/generated/site.json` the same way (the indexable
-host, for media). `src/generated/` is ignored by git.
+host, for media); until a first sync writes it, the Worker treats every host
+as not indexable. `src/generated/` is ignored by git.
+
+### Builds
+
+`pnpm build` (`scripts/build.mjs`) decides between a full and an incremental
+build, runs the gates and keeps the previous output when anything fails (see
+`../docs/ARCHITECTURE.md#the-build`). An incremental build or a gate that
+fails after every loader's content sync completed is retried once with
+`astro build --force`; a failed content sync is not retried. The gates:
+`check:links`, `check:redirects` (no `_redirects` rule may hide a built page
+or loop), `check:assets`, `check:seo`, `check:bundle`.
 
 ### Indexing on other hosts
 
@@ -166,8 +194,7 @@ and for other hosts on every build.
 ## Per-site setup on Cloudflare
 
 1. Edit the per-site block in `cloudflare.config.ts`.
-2. Create the bucket and queues (`cf deploy` can provision bindings, but the
-   dead letter queue is not a binding):
+2. Create the bucket and queues before the first deploy:
    `npx cf r2 buckets create --name <site>-media`,
    `npx cf queues create --queue-name <site>-forms`,
    `npx cf queues create --queue-name <site>-forms-dlq`.

@@ -137,12 +137,19 @@ the admin's **Deployments** page:
   **Full rebuild** also bumps the counter;
 - the trigger task drains, takes the recorded changed paths and calls the
   deploy hook. Cloudflare merges calls while a build is still queued
-  (`already_exists`), shown as "Merged into a queued build";
+  (`already_exists`), shown as "Merged into a queued build". A failed call
+  (Cloudflare's rate limit, a network error) is retried after 1, 5 and 15
+  minutes ("Waiting to retry"); only then does the deployment end as "Could
+  not trigger";
 - without `CLOUDFLARE_DEPLOY_HOOK_URL` the deployment is recorded as
   *skipped* (normal locally);
 - a `sync_deployment` task checks the build every 60 seconds for up to 45
   minutes, using `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers
-  CI Read). The `tick` timer checks builds no task is following;
+  CI Read). The `tick` timer checks builds no task is following. Without
+  those credentials the Deployments page and the dashboard say the status is
+  unknown and why, and going live is refused;
+- when the latest deployment with an outcome failed ("Failed" or "Could not
+  trigger"), every editor's dashboard says the website was not updated;
 - on success, the changed paths of this and every earlier unannounced
   deployment are submitted to IndexNow (live sites only). A failed
   submission is logged and never retried: search engines find the change on
@@ -178,10 +185,20 @@ Workers Builds runs `pnpm run build` in `frontend/`, which is
    The reasons are printed at the top of the build log.
 3. Delete the build record and move the previous output aside.
 4. Run `astro build`. The content loaders run first (below).
-5. Run the gates. If the build or a gate fails, delete the new output, put
-   the previous output back and exit non-zero. Because the record was
-   deleted, the next build is a full one.
-6. On success, write the record (fingerprint, token, dates).
+5. Run the gates. If an incremental build or a gate fails after every
+   loader's content sync completed, run `astro build --force` and the gates
+   once more: a stale cache or an Astro bug is then out of the way, while a
+   content problem (the CMS unreachable, an invalid entry) would fail a full
+   build the same way and is not retried.
+6. If it still fails, delete the new output, put the previous output back
+   and exit non-zero. Because the record was deleted, the next build is a
+   full one.
+7. On success, write the record (fingerprint, token, dates).
+
+Before step 3, a live site with a form page and an empty
+`FORMS_ALERT_EMAIL` (in `cloudflare.config.ts`) fails the build: that
+address is how anyone learns of a submission the CMS could not store. On
+staging this is a warning.
 
 ### Content sync
 
@@ -236,8 +253,9 @@ Run by the wrapper after `astro build`; each can be run alone with
 | Gate | Fails when |
 | --- | --- |
 | `check:links` | an internal link points at no page, file or redirect |
+| `check:redirects` | a `_redirects` rule's source is a built page or file (Cloudflare would redirect before serving it), a rule redirects to itself, or a line is not `from to status` |
 | `check:assets` | a page references an `/_astro/` file that is not in the output (a cached page pointing at an old bundle) |
-| `check:seo` | a page lacks exactly one title, description, canonical, robots meta or JSON-LD graph; a staging page is indexable or loads a tracker; a live site is noindex everywhere; `_headers` gives the wrong `X-Robots-Tag` for the production host or for other hosts |
+| `check:seo` | a page lacks exactly one title, description, canonical, robots meta or JSON-LD graph; a staging page is indexable or loads a tracker (a tracker host, the tracking component, or a tracker id set in the CMS); a live site is noindex everywhere; `_headers` gives the wrong `X-Robots-Tag` for the production host or for other hosts |
 | `check:bundle` | the Worker code contains content data (an on-demand route imported the content store) or is over 1 MiB gzipped |
 
 The site status the gates check against comes from the sync record, never
@@ -271,7 +289,9 @@ object through the `MEDIA` binding, answers conditional (304) and single
 range (206) requests, keeps files up to 16 MiB in the edge cache, sends
 documents other than PDFs as downloads, forbids scripts in served files and
 adds `X-Robots-Tag: noindex` on every host except the production host of a
-live site. A missing object is a 404; an R2 error is an uncached 503.
+live site. That header is added per request and never cached, so going live
+takes effect at once. A missing object is a 404; an R2 error is an uncached
+503.
 
 **Images.** Payloads carry the original's path, width, height, alt text and
 focal point. `CmsImage` writes `srcset` URLs on Cloudflare image
@@ -338,18 +358,29 @@ each attempt):
 
 - 2xx: done (201 stored, 200 duplicate: delivery is idempotent on
   `submission_id`);
-- 400 or 404: permanent (form changed or page gone); acked and logged with
-  the full submission as `forms.delivery_permanent_failure`;
+- 400 (a malformed or oversized payload) or 404 (a wrong `CMS_URL`): the
+  backend will never accept it; the submission goes straight to the
+  dead-letter queue;
 - anything else (401 after a secret rotation or clock skew, 5xx, timeout,
   backend asleep or deploying): retried after 1, 2, 4 … minutes, capped at
-  an hour, 12 retries over about 7 hours;
-- after the last retry the message moves to the dead-letter queue, whose
-  consumer logs it in full and emails one alert per batch to
-  `FORMS_ALERT_EMAIL` (if set).
+  an hour, 12 retries over about 7 hours, then moved to the dead-letter
+  queue.
+
+The dead-letter consumer keeps each submission in the site's R2 bucket
+(`form-dead-letters/{date}/{submission_id}.json`, outside `media/`, so never
+served), logs it in full and emails one alert per batch to
+`FORMS_ALERT_EMAIL`. A failed alert is retried with a growing delay for about
+two days; only the queue's last delivery gives up, and the submission is
+still in R2 and the logs.
 
 The backend checks the signature and a 300-second clock window, validates the
 data with the page's own form and stores a normal Wagtail form submission. It
-never sends email.
+never sends email. The visitor was told the submission worked, so a signed,
+well-formed submission is always stored: if the form has changed, been
+unpublished or been deleted since the build, it is stored with the data as
+received and listed under **Reports › Form submissions to review** (and on
+the dashboard) until someone marks it reviewed. Only a bad signature (401)
+or a malformed or oversized payload (400) is refused.
 
 ## Staging and go-live
 
@@ -371,7 +402,7 @@ use the production URL, the same build serves the staging host and the
 production host.
 
 **Go live** requires every required check to pass (production URL set,
-deploy hook configured, plus any checks a site adds). It sets the status,
+deploy hook configured, build results tracked, plus any checks a site adds). It sets the status,
 generates the IndexNow key, marks every snapshot dirty, records every page
 path for IndexNow and requests a full rebuild. Once that build succeeds,
 every URL is submitted. **Return to staging** does the same in reverse
@@ -387,11 +418,14 @@ every URL is submitted. **Return to staging** does the same in reverse
 | Manifest count mismatch, zero pages, duplicate paths | The build fails before the content store is touched. |
 | A page unpublished or edited while the build syncs | The entry is reported missing or its hash differs from the manifest: the build fails, and the change has already queued another build. |
 | More than 2,000 redirects | The build fails (Cloudflare's limit for static redirects). |
-| A gate fails | The previous output is restored, the build fails, the next build is a full one. |
-| Deploy hook call fails | The deployment shows "Could not trigger"; nothing is retried automatically. **Rebuild now** tries again. |
-| Build status cannot be fetched | The deployment stays pending and is checked again; without API credentials outcomes are never shown and IndexNow is never sent. |
+| An incremental build or a gate fails after the content synced | Retried once as a full build in the same run; if that fails too, as below. |
+| A gate fails | The previous output is restored, the build fails, the next build is a full one. Editors see "The website was not updated" on the dashboard. |
+| Deploy hook call fails | Retried after 1, 5 and 15 minutes; then the deployment shows "Could not trigger" and every editor's dashboard says so. **Rebuild now** tries again. |
+| Build status cannot be fetched | The deployment stays pending and is checked again; without API credentials outcomes are never shown (the admin says so) and IndexNow is never sent. |
+| A Wagtail redirect's source is a live page, or it loops | Left out of `_redirects` (a page wins, as in Wagtail) and listed on the Deployments page; `check:redirects` fails the build if one gets through. |
+| A form changed, was unpublished or was deleted after a visitor submitted | The submission is stored anyway, flagged for review in the admin. |
 | Snapshot invalidation missed a dependency | The nightly verification repairs it, logs a warning and triggers a build. |
-| Queue backlog (backend down for hours) | Visitors are unaffected; submissions wait and retry for about 7 hours, then go to the dead-letter queue and an alert email. Notification emails were already sent. |
+| Queue backlog (backend down for hours) | Visitors are unaffected; submissions wait and retry for about 7 hours, then go to the dead-letter queue: kept in R2, logged, and an alert email (retried for about 2 days). Notification emails were already sent. |
 | Queue unavailable when a visitor submits | 503; the visitor is asked to try again, nothing is half-sent. |
 | Email Service fails | Logged; the submission still reaches Wagtail. |
 | Turnstile unreachable | 503 for that submission (one retry first). |

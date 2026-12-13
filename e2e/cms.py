@@ -181,6 +181,18 @@ def cmd_preview_url(args):
     return {"url": response["Location"]}
 
 
+def cmd_skipped_redirects(args):
+    """The redirects the website leaves out, as the Deployments page lists them."""
+    from headless.serializers.redirects import skipped_redirects
+
+    return {
+        "skipped": [
+            {"old_path": skipped.redirect.old_path, "reason": skipped.reason}
+            for skipped in skipped_redirects()
+        ]
+    }
+
+
 def cmd_submissions(args):
     page = page_at(args.path)
     submissions = FormSubmission.objects.filter(page=page).order_by("submit_time")
@@ -203,9 +215,10 @@ COMMANDS = {
     "redirect": (cmd_redirect, [("old_path",), ("to",)]),
     "go-live": (cmd_go_live, []),
     "preview-url": (cmd_preview_url, [("path",), ("--title",)]),
+    "skipped-redirects": (cmd_skipped_redirects, []),
     "submissions": (cmd_submissions, [("path",)]),
 }
-READ_ONLY = {"preview-url", "submissions"}
+READ_ONLY = {"preview-url", "skipped-redirects", "submissions"}
 
 
 def main(argv=None):

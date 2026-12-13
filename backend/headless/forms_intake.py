@@ -1,9 +1,17 @@
 """Store form submissions delivered by the frontend's queue consumer.
 
-The Worker has already verified Turnstile, validated the fields and sent
-the notification email. This endpoint only authenticates the delivery
-(HMAC over timestamp and body), validates the data again with the page's
-own form and stores a normal Wagtail FormSubmission, once per submission id.
+The Worker has already verified Turnstile, validated the fields against the
+form as it was built, sent the notification email and told the visitor the
+submission succeeded. This endpoint authenticates the delivery (HMAC over
+timestamp and body) and stores it, once per submission id, as a normal
+Wagtail FormSubmission validated by the page's own form.
+
+A signed, well-formed submission is never refused: the form may have changed
+or been unpublished since the build, or the submission may have waited in
+the queue while the backend slept. Such submissions are stored with the data
+as received and flagged for review (FormIntake.review_reason), including
+those for a form page that no longer exists. Only a bad signature (401) or a
+malformed payload (400) is turned away.
 """
 
 import hashlib
@@ -74,9 +82,16 @@ def _parse_payload(body: bytes):
     if submitted_at.tzinfo is None:
         raise ValueError("submitted_at needs a timezone")
     data = payload["data"]
-    if not isinstance(data, dict):
-        raise ValueError("data must be an object")
+    if not isinstance(data, dict) or not all(map(_is_field_value, data.values())):
+        raise ValueError("data must map field names to field values")
     return submission_id, submitted_at, data
+
+
+def _is_field_value(value) -> bool:
+    """What the frontend sends for a field: text, a checkbox, or a list of choices."""
+    if isinstance(value, list):
+        return all(isinstance(item, str) for item in value)
+    return value is None or isinstance(value, (str, bool, int, float))
 
 
 @csrf_exempt
@@ -93,36 +108,57 @@ def form_submission(request, page_id: int):
     except ValueError, KeyError, TypeError:
         return error_response(400, "invalid_payload", "The submission payload is malformed.")
 
-    page = FormPage.objects.live().filter(pk=page_id).first()
-    if page is None:
-        return error_response(404, "form_not_found", "No live form page with this id.")
-
     if FormIntake.objects.filter(submission_id=submission_id).exists():
         return json_response({"submission_id": str(submission_id), "status": "duplicate"})
 
-    form = page.get_form(_form_input(data), page=page)
-    if not form.is_valid():
-        return error_response(
-            400,
-            "invalid_data",
-            "The submission does not match the form.",
-            fields=form.errors.get_json_data(),
-        )
-
     try:
         with transaction.atomic():
-            intake = FormIntake.objects.create(submission_id=submission_id, page=page)
-            # Stored directly rather than through process_form_submission(),
-            # which would email the notification a second time.
-            submission = page.get_submission_class().objects.create(
-                form_data=form.cleaned_data, page=page
-            )
-            # submit_time is auto_now_add; record when the visitor actually submitted.
-            type(submission).objects.filter(pk=submission.pk).update(submit_time=submitted_at)
-            intake.form_submission = submission
-            intake.save(update_fields=["form_submission"])
+            intake = _store(submission_id, submitted_at, data, page_id)
     except IntegrityError:
         # A concurrent delivery of the same submission won the race.
         return json_response({"submission_id": str(submission_id), "status": "duplicate"})
 
-    return json_response({"submission_id": str(submission_id), "status": "stored"}, status=201)
+    return json_response(
+        {
+            "submission_id": str(submission_id),
+            "status": "stored",
+            "review": intake.review_reason or None,
+        },
+        status=201,
+    )
+
+
+def _store(submission_id, submitted_at, data: dict, page_id: int) -> FormIntake:
+    intake = FormIntake(submission_id=submission_id, form_id=page_id, submitted_at=submitted_at)
+    page = FormPage.objects.filter(pk=page_id).first()
+    if page is None:
+        # Nothing to attach a Wagtail submission to: the intake keeps the data.
+        intake.review_reason = FormIntake.ReviewReason.FORM_MISSING
+        intake.data = data
+        intake.save(force_insert=True)
+        logger.warning("Stored submission %s for missing form page %s", submission_id, page_id)
+        return intake
+
+    form = page.get_form(_form_input(data), page=page)
+    if form.is_valid():
+        form_data = form.cleaned_data
+        if not page.live:
+            intake.review_reason = FormIntake.ReviewReason.FORM_NOT_LIVE
+    else:
+        form_data = data
+        intake.review_reason = FormIntake.ReviewReason.INVALID_DATA
+        intake.errors = form.errors.get_json_data()
+    if intake.review_reason:
+        intake.data = data
+        logger.warning("Stored submission %s for review (%s)", submission_id, intake.review_reason)
+    intake.page = page
+    # An insert, so a concurrent delivery of the same submission fails here.
+    intake.save(force_insert=True)
+    # Stored directly rather than through process_form_submission(), which
+    # would email the notification a second time.
+    submission = page.get_submission_class().objects.create(form_data=form_data, page=page)
+    # submit_time is auto_now_add; record when the visitor actually submitted.
+    type(submission).objects.filter(pk=submission.pk).update(submit_time=submitted_at)
+    intake.form_submission = submission
+    intake.save(update_fields=["form_submission"])
+    return intake

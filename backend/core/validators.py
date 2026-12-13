@@ -1,5 +1,9 @@
+import re
+
 from django.core.exceptions import ValidationError
-from django.core.validators import URLValidator
+from django.core.validators import URLValidator, validate_email
+
+from .links import WEB_SCHEMES, normalise_email, normalise_link_url
 
 # The frontend owns these top-level paths (API routes, media, Cloudflare
 # internals, error pages), so no page may claim them. Every slug starting with
@@ -8,7 +12,25 @@ from django.core.validators import URLValidator
 RESERVED_TOP_LEVEL_SLUGS = frozenset({"api", "media", "cdn-cgi", "404", "500"})
 RESERVED_SLUG_PREFIX = "_"
 
-ALLOWED_LINK_SCHEMES = ("https://", "mailto:", "tel:")
+LINK_SCHEMES = (*WEB_SCHEMES, "mailto:", "tel:")
+
+# The address forms the frontend accepts (`z.regexes.html5Email`, what browsers
+# accept in <input type="email">): Django also accepts domain literals such as
+# user@[192.0.2.1], which no browser or mail service takes.
+HTML5_EMAIL = re.compile(
+    r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    r"(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$"
+)
+# Digits and the usual visual separators; a leading + for international numbers.
+_PHONE_NUMBER = re.compile(r"^\+?[0-9().\-]*[0-9][0-9().\-]*$")
+
+# For addresses that must be web pages, such as a person's profile or a social profile.
+validate_https_url = URLValidator(
+    schemes=["https"], message="Enter a full address starting with https://."
+)
+validate_web_url = URLValidator(
+    schemes=["http", "https"], message="Enter a full address starting with https:// or http://."
+)
 
 
 def is_reserved_top_level_slug(slug: str) -> bool:
@@ -32,16 +54,59 @@ def validate_child_slug(slug: str, parent) -> None:
         )
 
 
-def validate_link_url(value: str) -> None:
-    """Accept only the absolute link types the frontend renders: https, mailto and tel."""
-    if not value.startswith(ALLOWED_LINK_SCHEMES) or value in ALLOWED_LINK_SCHEMES:
+def validate_deliverable_email(value: str) -> None:
+    """Reject the addresses Django accepts but the frontend and mail services do not.
+
+    Run after Django's `validate_email`. International domains are fine (they
+    are sent in their ASCII form); domain literals are not.
+    """
+    try:
+        normalised = normalise_email(value)
+    except ValueError:
+        normalised = ""
+    if not HTML5_EMAIL.match(normalised):
         raise ValidationError(
-            "Enter a full address starting with https://, mailto: or tel:.",
-            code="invalid_link",
+            "Enter an email address of the form name@example.com.", code="invalid_email"
         )
 
 
-# For addresses that must be web pages, such as a person's profile.
-validate_https_url = URLValidator(
-    schemes=["https"], message="Enter a full address starting with https://."
-)
+def _validate_mailto(value: str) -> None:
+    addresses = [address for address in value.partition("?")[0].split(",") if address.strip()]
+    if not addresses:
+        raise ValidationError("Enter an email address after mailto:.", code="invalid_link")
+    for address in addresses:
+        try:
+            validate_email(address.strip())
+            validate_deliverable_email(address.strip())
+        except ValidationError as error:
+            raise ValidationError(
+                "Enter a valid email address after mailto:.", code="invalid_link"
+            ) from error
+
+
+def validate_link_url(value: str) -> None:
+    """Accept only the absolute links the frontend renders: http(s), mailto and tel.
+
+    Values are checked in their normalised form (`core.links`), which is what
+    the serializers emit: a phone number may contain spaces, a URL a space or
+    an international domain name.
+    """
+    value = value.strip()
+    if not value.startswith(LINK_SCHEMES) or value in LINK_SCHEMES:
+        raise ValidationError(
+            "Enter a full address starting with https://, http://, mailto: or tel:.",
+            code="invalid_link",
+        )
+    if value.startswith("tel:"):
+        if not _PHONE_NUMBER.match(normalise_link_url(value)[4:]):
+            raise ValidationError(
+                "Enter a phone number after tel: using digits, spaces, +, -, ( and ) only.",
+                code="invalid_link",
+            )
+    elif value.startswith("mailto:"):
+        _validate_mailto(value[7:])
+    else:
+        try:
+            validate_web_url(normalise_link_url(value))
+        except (ValidationError, ValueError) as error:
+            raise ValidationError("Enter a valid web address.", code="invalid_link") from error

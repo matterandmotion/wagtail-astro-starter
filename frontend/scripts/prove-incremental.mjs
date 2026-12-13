@@ -8,14 +8,17 @@
 //      (3b: a form page, whose new field label also reaches the Worker's form
 //      registry, while the content store stays out of the Worker)
 //   4. a globals change re-renders every page and fetches no entry
-//   5. a CMS failure fails the build and leaves the previous output intact
+//   5. a CMS failure fails the build (without a retry) and leaves the
+//      previous output intact
 //   6. the next build after a failure is a full build
+//   7. an incremental build that fails after the content synced (here: a
+//      corrupted page in Astro's cache) is retried once as a full build
 //
 // It uses this project's real cache and output folders, like `pnpm build`.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readPagesFacts } from './gates/lib/facts.mjs';
 import { listSiteFiles } from './gates/lib/html.mjs';
@@ -107,8 +110,14 @@ function report(/** @type {string} */ title, /** @type {{ lines: string[] }} */ 
   }
 }
 
+/** The build state the wrapper recorded, or {} without one. */
+const buildState = async () => JSON.parse(await readFile(join(CACHE_DIR, 'build-state.json'), 'utf8').catch(() => '{}'));
+
 try {
-  await control('full-rebuild', {});
+  // The CMS asks for a full build with a token the last recorded build has
+  // not seen (a previous run of this script ends on the same mock token).
+  const recorded = (await buildState()).fullRebuildToken;
+  while ((await control('full-rebuild', {})).full_rebuild_token === recorded);
   const first = await build();
   report('1. Full build', first, [
     ['exit code 0', first.code === 0],
@@ -168,6 +177,7 @@ try {
   const fifth = await build();
   report('5a. CMS sends an invalid entry during the sync', fifth, [
     ['build fails', fifth.code !== 0],
+    ['not retried: a full build would fail on the same content', !fifth.lines.some((line) => line.includes('[build] retrying as a full build'))],
     ['previous output intact', (await outputDigest()) === digest],
     ['build state cleared (next build is full)', !existsSync(join(CACHE_DIR, 'build-state.json'))],
   ]);
@@ -186,6 +196,21 @@ try {
     ['exit code 0', sixth.code === 0],
     ['full build chosen', sixth.lines.some((line) => line.includes('[build] full build'))],
     ['the change that failed to sync is now built', contact.includes('<h1 class="text-4xl font-bold tracking-tight">Contact us</h1>')],
+  ]);
+
+  // Astro restores unchanged pages from its cache; a bad copy there fails a gate.
+  const cachedAbout = join(CACHE_DIR, 'dist', 'about', 'index.html');
+  const broken = '<a href="/no-such-page/">stale</a>';
+  await writeFile(cachedAbout, (await readFile(cachedAbout, 'utf8')).replace('</body>', `${broken}</body>`));
+  const seventh = await build();
+  const state = await buildState();
+  report('7. Incremental build fails after the sync (corrupted cache)', seventh, [
+    ['exit code 0', seventh.code === 0],
+    ['incremental build chosen', seventh.lines.some((line) => line.includes('[build] incremental build'))],
+    ['a gate failed on the first attempt', seventh.lines.some((line) => line.includes('✗ check:links'))],
+    ['retried once as a full build', seventh.lines.filter((line) => line.includes('[build] retrying as a full build')).length === 1],
+    ['the output has the fresh page', !(await readFile(join(ASSETS_DIR, 'about', 'index.html'), 'utf8')).includes(broken)],
+    ['recorded as a full build', state.mode === 'full'],
   ]);
 } finally {
   await mock.close();

@@ -116,10 +116,12 @@ uv run --env-file .env python manage.py createsuperuser
 uv run --env-file .env python manage.py runserver
 ```
 
-The admin is at <http://127.0.0.1:8000/admin/>. Tasks (snapshot updates,
-build triggers) wait in the database; run
-`uv run --env-file .env python manage.py db_worker` in another terminal to
-process them. Without a deploy hook, builds are recorded as skipped.
+The admin is at <http://127.0.0.1:8000/admin/>. Background tasks (snapshot
+updates, Wagtail's reference index, build triggers) wait in the database, so
+keep `uv run --env-file .env python manage.py db_worker` running in another
+terminal next to `runserver` (or run `manage.py tick` now and then). Without
+it, a change to a person, image or snippet does not reach the pages that
+show it. Without a deploy hook, builds are recorded as skipped.
 
 **Frontend**, in a second terminal:
 
@@ -132,8 +134,7 @@ cp .dev.vars.example .dev.vars
 #            IMAGE_TRANSFORMS=off (there is no /cdn-cgi/image/ locally)
 # .dev.vars: CMS_PREVIEW_TOKEN=<HEADLESS_PREVIEW_TOKEN>,
 #            FORMS_SIGNING_SECRET=<the backend's FORMS_SIGNING_SECRET>
-pnpm exec astro sync   # first run: syncs content and writes src/generated/
-pnpm dev
+pnpm dev   # syncs the content from the CMS on start
 ```
 
 The site is at <http://localhost:4321/>; `/media/` is proxied to Django, and

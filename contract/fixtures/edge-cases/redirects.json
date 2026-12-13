@@ -1,0 +1,26 @@
+{
+  "hash": "940e36eb69766a439fa7696aecafd7dea73401facda5d493d3bb5c7704d1283d",
+  "items": [
+    {
+      "from": "/%C3%BCber-uns/",
+      "status": 301,
+      "to": "https://xn--bcher-kva.example/%C3%BCber"
+    },
+    {
+      "from": "/old%20page/",
+      "status": 301,
+      "to": "/edge-cases/"
+    },
+    {
+      "from": "/old-about/",
+      "status": 301,
+      "to": "/about/"
+    },
+    {
+      "from": "/partner/",
+      "status": 301,
+      "to": "http://legacy.example.org/"
+    }
+  ],
+  "schema_version": 1
+}

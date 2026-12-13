@@ -33,7 +33,7 @@ class LinkBlock(blocks.StructBlock):
         label="External link",
         max_length=500,
         validators=[validate_link_url],
-        help_text="A full address starting with https://, mailto: or tel:.",
+        help_text="A full address starting with https://, http://, mailto: or tel:.",
     )
     label = blocks.CharBlock(
         required=False,

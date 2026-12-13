@@ -9,6 +9,7 @@ from django_tasks import task_backends
 
 from headless import builds
 from headless.models import Deployment
+from headless.serializers import SERIALIZER_VERSION
 from headless.snapshots import drain, full_rebuild_token, mark_all_dirty
 
 from .conftest import BUILD_UUID, HOOK_URL, FakeResponse, settle, standard_page
@@ -93,11 +94,11 @@ class TestScheduling:
     def test_full_rebuild_changes_the_token_and_deploys(
         self, dummy_tasks, django_capture_on_commit_callbacks
     ):
-        assert full_rebuild_token() == "1:0"
+        assert full_rebuild_token() == f"{SERIALIZER_VERSION}:0"
         with django_capture_on_commit_callbacks(execute=True):
             deployment = builds.request_full_rebuild()
 
-        assert full_rebuild_token() == "1:1"
+        assert full_rebuild_token() == f"{SERIALIZER_VERSION}:1"
         assert deployment.full_rebuild is True
         [result] = trigger_tasks(dummy_tasks)
         assert result.task.run_after is None
@@ -169,10 +170,13 @@ class TestTriggering:
         hook(response)
         deployment = builds.schedule_build(reason="Content changed")
 
+        # The immediate backend runs each retry at once instead of minutes later.
         builds.run_deployment(deployment.pk)
 
         deployment.refresh_from_db()
         assert deployment.status == Status.ERROR
+        assert len(hook.calls) == deployment.trigger_attempts == 4
+        assert deployment.message.startswith("The deploy hook call failed 4 times")
         assert "secret-hook-id" not in deployment.message
         assert "secret-hook-id" not in caplog.text
 
@@ -198,6 +202,73 @@ class TestTriggering:
         assert Snapshot.objects.filter(key=f"page:{page.pk}").exists()
         # The drained change is part of this build; no second build is scheduled.
         assert not Deployment.objects.filter(status=Status.SCHEDULED).exists()
+
+
+class TestTriggerRetries:
+    """A failed hook call (rate limit, network) is retried after 1, 5 and 15 minutes."""
+
+    def test_a_failed_call_is_retried_later(self, hook, dummy_tasks):
+        hook(FakeResponse(status_code=429, body={"success": False}))
+        deployment = builds.schedule_build(reason="Content changed", immediate=True)
+        before = timezone.now()
+
+        builds.run_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.RETRYING
+        assert not deployment.is_finished
+        assert deployment.message == (
+            "The deploy hook call failed (HTTP 429); trying again in 1 min."
+        )
+        retry = trigger_tasks(dummy_tasks)[-1]
+        assert retry.args == [deployment.pk]
+        delay = retry.task.run_after - before
+        assert datetime.timedelta(seconds=59) < delay < datetime.timedelta(seconds=62)
+
+    def test_the_delays_grow_and_then_it_gives_up(self, hook, dummy_tasks):
+        hook(requests.ConnectionError("down"))
+        deployment = builds.schedule_build(reason="Content changed", immediate=True)
+
+        delays = []
+        for _ in range(4):
+            before = timezone.now()
+            count = len(trigger_tasks(dummy_tasks))
+            builds.run_deployment(deployment.pk)
+            if len(trigger_tasks(dummy_tasks)) > count:
+                delay = trigger_tasks(dummy_tasks)[-1].task.run_after - before
+                delays.append(round(delay.total_seconds() / 60))
+
+        assert delays == [1, 5, 15]
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
+        assert deployment.finished_at is not None
+        assert deployment.message == "The deploy hook call failed 4 times (last: ConnectionError)."
+
+    def test_a_retry_that_succeeds_keeps_every_changed_path(self, home, hook, dummy_tasks):
+        hook(requests.ConnectionError("down"))
+        standard_page(home, "About")
+        deployment = builds.schedule_build(reason="Content changed", immediate=True)
+        builds.run_deployment(deployment.pk)
+        # Published while the deployment waited to retry: part of the same build.
+        standard_page(home, "Team")
+
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        builds.run_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.QUEUED
+        assert deployment.trigger_attempts == 2
+        assert deployment.changed_paths == ["/about/", "/team/"]
+
+    def test_lost_retries_are_given_up(self):
+        deployment = Deployment.objects.create(
+            reason="Content changed",
+            status=Status.RETRYING,
+            triggered_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        builds.sync_deployments()
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
 
 
 def pending_deployment(status=Status.QUEUED, **fields):
@@ -437,7 +508,7 @@ class TestAdmin:
 
         response = client.post("/admin/deployments/full-rebuild/")
         assert response.status_code == 302
-        assert full_rebuild_token() == "1:1"
+        assert full_rebuild_token() == f"{SERIALIZER_VERSION}:1"
 
     def test_pages_render(self, admin_client):
         Deployment.objects.create(
@@ -450,3 +521,62 @@ class TestAdmin:
         assert b"2 page addresses changed" in page.content
         dashboard = admin_client.get("/admin/")
         assert b"Website deployment" in dashboard.content
+
+
+class TestEditorAlerts:
+    """Problems with the website reach every editor, not only those who open Deployments."""
+
+    @pytest.fixture
+    def editor_client(self, django_user_model, client):
+        user = django_user_model.objects.create_user(email="writer@example.com", password="pw")
+        user.user_permissions.add(Permission.objects.get(codename="access_admin"))
+        client.force_login(user)
+        return client
+
+    def test_a_failed_deployment_is_shown_on_every_dashboard(self, editor_client):
+        Deployment.objects.create(reason="Content changed", status=Status.SUCCEEDED)
+        Deployment.objects.create(
+            reason="Page published", status=Status.FAILED, message="Build failed."
+        )
+        content = editor_client.get("/admin/").content.decode()
+        assert "The website was not updated." in content
+        assert "Please tell your site administrator." in content
+
+    def test_a_later_success_clears_the_alert(self, editor_client):
+        Deployment.objects.create(reason="Page published", status=Status.ERROR)
+        Deployment.objects.create(reason="Rebuild", status=Status.SUCCEEDED)
+        # Pending deployments say nothing yet about the outcome.
+        Deployment.objects.create(reason="Later", status=Status.QUEUED)
+        assert "The website was not updated." not in editor_client.get("/admin/").content.decode()
+
+    def test_untracked_builds_say_their_status_is_unknown(self, admin_client, hook):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed", immediate=True)
+        builds.run_deployment(deployment.pk)
+
+        for url in ("/admin/deployments/", "/admin/"):
+            content = admin_client.get(url).content.decode()
+            assert "Status unknown" in content
+            assert "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" in content
+
+    def test_tracked_builds_show_their_status(self, admin_client, hook, cloudflare_api):
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        deployment = builds.schedule_build(reason="Content changed", immediate=True)
+        builds.run_deployment(deployment.pk)
+
+        content = admin_client.get("/admin/deployments/").content.decode()
+        assert "Status unknown" not in content
+        assert "Queued" in content
+
+    def test_skipped_redirects_are_listed(self, admin_client, home):
+        from wagtail.contrib.redirects.models import Redirect
+
+        standard_page(home, "About")
+        Redirect.objects.create(old_path="/about", redirect_link="https://example.org/")
+        redirect = Redirect.objects.create(old_path="/files", redirect_link="ftp://example.org/")
+
+        content = admin_client.get("/admin/deployments/").content.decode()
+        assert "Redirects the website ignores" in content
+        assert f"/admin/redirects/{redirect.pk}/" in content
+        assert "a page always wins over a redirect" in content
+        assert "2 redirects cannot be published" in admin_client.get("/admin/").content.decode()

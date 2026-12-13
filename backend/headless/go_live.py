@@ -1,7 +1,9 @@
 """The starter's own checks on the go-live checklist (wagtail-headless-seo).
 
-Registered in wagtail_hooks.py. Only a missing deploy hook blocks going
-live: without it the live site would never be built.
+Registered in wagtail_hooks.py. A missing deploy hook or missing build
+tracking blocks going live: without the hook the live site would never be
+built, and without tracking nobody would notice its builds failing (and
+search engines would never hear of changes through IndexNow).
 """
 
 from urllib.parse import urlsplit
@@ -12,6 +14,8 @@ from wagtail_headless_seo.go_live import GoLiveCheck
 from wagtail_headless_seo.models import SiteStatusSettings
 
 from site_settings.models import TrackingSettings
+
+from .builds import builds_are_tracked
 
 
 def _host(url: str) -> str:
@@ -40,11 +44,12 @@ def starter_checks(site) -> list[GoLiveCheck]:
         ),
         GoLiveCheck(
             label="Build results are tracked",
-            passed=bool(settings.CLOUDFLARE_ACCOUNT_ID and settings.CLOUDFLARE_API_TOKEN),
+            passed=builds_are_tracked(),
+            required=True,
             help_text=(
-                "Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN so Deployments shows "
-                "whether builds succeed. Search engines are told about changed pages "
-                "(IndexNow) only after a build is seen to succeed."
+                "Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers CI Read) in the "
+                "backend's environment. Without them Deployments cannot show whether a build "
+                "failed, and search engines are never told about changed pages (IndexNow)."
             ),
             fix_url=reverse("headless_deployments"),
         ),

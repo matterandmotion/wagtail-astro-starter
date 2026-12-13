@@ -184,17 +184,24 @@ try {
       },
     };
   };
+  /** @type {unknown[]} */
+  const deadLettered = [];
+  const delivery = { cmsUrl: backend.url, signingSecret: SIGNING_SECRET, deadLetters: { send: async (/** @type {unknown} */ body) => void deadLettered.push(body) } };
   const first = batchOf(queued);
-  await deliverBatch(first.batch, { cmsUrl: backend.url, signingSecret: SIGNING_SECRET });
+  await deliverBatch(first.batch, delivery);
   const stored = (await backend.cms(['submissions', form.path])).submissions;
   check('forms (Node)', 'the consumer delivers it: acked and stored as a Wagtail FormSubmission', first.outcome.join() === 'ack' && stored.length === 1 && stored[0].message === fields.message && stored[0].your_name === fields.your_name, { outcome: first.outcome, stored });
   const again = batchOf(queued);
-  await deliverBatch(again.batch, { cmsUrl: backend.url, signingSecret: SIGNING_SECRET });
+  await deliverBatch(again.batch, delivery);
   const afterRetry = (await backend.cms(['submissions', form.path])).submissions;
   check('forms (Node)', 'a repeated delivery is acked and stored once', again.outcome.join() === 'ack' && afterRetry.length === 1, { outcome: again.outcome, count: afterRetry.length });
   const badSecret = batchOf(queued);
-  await deliverBatch(badSecret.batch, { cmsUrl: backend.url, signingSecret: 'wrong-secret' });
+  await deliverBatch(badSecret.batch, { ...delivery, signingSecret: 'wrong-secret' });
   check('forms (Node)', 'a delivery with the wrong secret is retried (401)', badSecret.outcome.join() === 'retry', badSecret.outcome);
+  // The form was deleted after the visitor submitted: stored for review, not lost.
+  const orphan = batchOf([{ ...queued[0], submission_id: crypto.randomUUID(), form_id: 999_999 }]);
+  await deliverBatch(orphan.batch, delivery);
+  check('forms (Node)', 'a submission for a form that no longer exists is acked and stored for review', orphan.outcome.join() === 'ack' && deadLettered.length === 0, { outcome: orphan.outcome, deadLettered });
 } catch (error) {
   console.error(`\nThe runtime test stopped: ${error instanceof Error ? error.stack : error}`);
   results.push({ area: '!', label: String(error), ok: false, detail: '' });

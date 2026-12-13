@@ -34,7 +34,8 @@ class Command(BaseCommand):
             finally:
                 teardown_databases(databases, verbosity=0)
 
-        output.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():
-            (output / name).write_text(content, encoding="utf-8")
-            self.stdout.write(f"Wrote {output / name}")
+            path = output / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            self.stdout.write(f"Wrote {path}")

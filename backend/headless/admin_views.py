@@ -1,17 +1,46 @@
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 from wagtail.admin.ui.components import Component
 from wagtail.admin.views.generic.base import WagtailAdminTemplateMixin
 
-from .builds import request_full_rebuild, schedule_build
-from .models import Deployment
+from .builds import builds_are_tracked, request_full_rebuild, schedule_build
+from .models import Deployment, FormIntake
+from .serializers.redirects import skipped_redirects
 
 VIEW_PERMISSION = "headless.view_deployment"
 TRIGGER_PERMISSION = "headless.trigger_deployment"
+VIEW_INTAKE_PERMISSION = "headless.view_formintake"
+REVIEW_INTAKE_PERMISSION = "headless.change_formintake"
 RECENT_DEPLOYMENTS = 50
+LISTED_INTAKES = 200
+
+
+def _require(request, permission: str) -> None:
+    if not request.user.has_perm(permission):
+        raise PermissionDenied
+
+
+def build_tracking_problem() -> str:
+    """Why triggered builds never show an outcome, or "" when they do."""
+    if not settings.CLOUDFLARE_DEPLOY_HOOK_URL or builds_are_tracked():
+        return ""
+    return (
+        "Build results are not tracked: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN "
+        "are not set in the backend's environment. Deployments stay Queued whether "
+        "the build succeeded or failed; look at the build history of the site's "
+        "Worker in Cloudflare."
+    )
+
+
+def latest_failed_deployment() -> Deployment | None:
+    """The latest deployment with an outcome, if that outcome is a failure."""
+    latest = Deployment.objects.filter(status__in=Deployment.OUTCOME_STATUSES).first()
+    return latest if latest is not None and latest.status in Deployment.FAILED_STATUSES else None
 
 
 class DeploymentsView(WagtailAdminTemplateMixin, TemplateView):
@@ -20,8 +49,7 @@ class DeploymentsView(WagtailAdminTemplateMixin, TemplateView):
     header_icon = "upload"
 
     def dispatch(self, request, *args, **kwargs):
-        if not request.user.has_perm(VIEW_PERMISSION):
-            raise PermissionDenied
+        _require(request, VIEW_PERMISSION)
         return super().dispatch(request, *args, **kwargs)
 
     def get_breadcrumbs_items(self):
@@ -33,17 +61,18 @@ class DeploymentsView(WagtailAdminTemplateMixin, TemplateView):
             :RECENT_DEPLOYMENTS
         ]
         context["can_trigger"] = self.request.user.has_perm(TRIGGER_PERMISSION)
+        context["tracking_problem"] = build_tracking_problem()
+        context["pending_statuses"] = Deployment.PENDING_STATUSES
+        context["skipped_redirects"] = skipped_redirects()
+        context["can_edit_redirects"] = self.request.user.has_perm(
+            "wagtailredirects.change_redirect"
+        )
         return context
-
-
-def _require_trigger_permission(request):
-    if not request.user.has_perm(TRIGGER_PERMISSION):
-        raise PermissionDenied
 
 
 @require_POST
 def rebuild_now(request):
-    _require_trigger_permission(request)
+    _require(request, TRIGGER_PERMISSION)
     schedule_build(reason="Rebuild requested in the admin", user=request.user, immediate=True)
     messages.success(request, "A rebuild of the website has been requested.")
     return redirect("headless_deployments")
@@ -51,10 +80,44 @@ def rebuild_now(request):
 
 @require_POST
 def full_rebuild(request):
-    _require_trigger_permission(request)
+    _require(request, TRIGGER_PERMISSION)
     request_full_rebuild(user=request.user)
     messages.success(request, "A full rebuild of the website has been requested.")
     return redirect("headless_deployments")
+
+
+class FormReviewView(WagtailAdminTemplateMixin, TemplateView):
+    """Form submissions stored although the form had changed or gone (see headless.forms_intake)."""
+
+    template_name = "headless/admin/form_review.html"
+    page_title = "Form submissions to review"
+    header_icon = "form"
+
+    def dispatch(self, request, *args, **kwargs):
+        _require(request, VIEW_INTAKE_PERMISSION)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_breadcrumbs_items(self):
+        return [*self.breadcrumbs_items, {"url": "", "label": self.page_title}]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        to_review = FormIntake.to_review().select_related("page")
+        context["total"] = to_review.count()
+        context["intakes"] = to_review.order_by("received_at")[:LISTED_INTAKES]
+        context["can_review"] = self.request.user.has_perm(REVIEW_INTAKE_PERMISSION)
+        return context
+
+
+@require_POST
+def mark_reviewed(request, submission_id):
+    _require(request, REVIEW_INTAKE_PERMISSION)
+    intake = get_object_or_404(FormIntake.to_review(), submission_id=submission_id)
+    intake.reviewed_at = timezone.now()
+    intake.reviewed_by = request.user
+    intake.save(update_fields=["reviewed_at", "reviewed_by"])
+    messages.success(request, "The submission is marked as reviewed.")
+    return redirect("headless_form_review")
 
 
 class LastDeploymentPanel(Component):
@@ -65,4 +128,26 @@ class LastDeploymentPanel(Component):
     def get_context_data(self, parent_context):
         context = super().get_context_data(parent_context)
         context["deployment"] = Deployment.objects.select_related("requested_by").first()
+        context["tracking_problem"] = build_tracking_problem()
+        context["skipped_redirects"] = len(skipped_redirects())
+        return context
+
+
+class WebsiteAlertsPanel(Component):
+    """Problems every editor should see at the top of the dashboard."""
+
+    name = "website_alerts"
+    template_name = "headless/admin/website_alerts_panel.html"
+    order = 10
+
+    def __init__(self, user):
+        self.user = user
+
+    def get_context_data(self, parent_context):
+        context = super().get_context_data(parent_context)
+        context["failed_deployment"] = latest_failed_deployment()
+        context["can_view_deployments"] = self.user.has_perm(VIEW_PERMISSION)
+        context["intakes_to_review"] = (
+            FormIntake.to_review().count() if self.user.has_perm(VIEW_INTAKE_PERMISSION) else 0
+        )
         return context

@@ -1,0 +1,71 @@
+{% extends "wagtailadmin/generic/base.html" %}
+
+{% block main_content %}
+    <p>
+        The website accepted these submissions, and their notification emails went out,
+        but by the time they reached the CMS the form had changed, been unpublished or been
+        deleted. They are stored with the data as the visitor sent it. Contact the visitor
+        if needed, then mark the submission as reviewed.
+    </p>
+
+    {% if intakes %}
+        {% if total > intakes|length %}
+            <p>Showing the oldest {{ intakes|length }} of {{ total }}.</p>
+        {% endif %}
+        <table class="listing">
+            <thead>
+                <tr>
+                    <th>Submitted</th>
+                    <th>Form</th>
+                    <th>Why it needs a look</th>
+                    <th>Data</th>
+                    {% if can_review %}<th><span class="w-sr-only">Actions</span></th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for intake in intakes %}
+                    <tr>
+                        <td>{{ intake.submitted_at|default:intake.received_at|date:"SHORT_DATETIME_FORMAT" }}</td>
+                        <td>
+                            {% if intake.page %}
+                                <a href="{% url 'wagtailforms:list_submissions' intake.page.pk %}">{{ intake.page.title }}</a>
+                            {% else %}
+                                Deleted form (page {{ intake.form_id|default:"unknown" }})
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ intake.get_review_reason_display }}
+                            {% if intake.errors %}
+                                <ul>
+                                    {% for field, field_errors in intake.errors.items %}
+                                        {% for error in field_errors %}
+                                            <li><small>{% if field != "__all__" %}{{ field }}: {% endif %}{{ error.message }}</small></li>
+                                        {% endfor %}
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <dl>
+                                {% for name, value in intake.data.items %}
+                                    <dt><small>{{ name }}</small></dt>
+                                    <dd>{{ value|default:"–" }}</dd>
+                                {% endfor %}
+                            </dl>
+                        </td>
+                        {% if can_review %}
+                            <td>
+                                <form method="post" action="{% url 'headless_form_review_done' intake.submission_id %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="button button-small button-secondary">Mark as reviewed</button>
+                                </form>
+                            </td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>Nothing to review.</p>
+    {% endif %}
+{% endblock %}

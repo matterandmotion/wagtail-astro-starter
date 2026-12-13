@@ -136,6 +136,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build:mock
       - run: pnpm contract:check
+      # Real incremental builds against the mock CMS (scripts/prove-incremental.mjs).
+      - run: pnpm test:incremental
 
   e2e:
     name: End to end (real backend, real build)

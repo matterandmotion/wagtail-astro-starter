@@ -6,12 +6,20 @@
 //          anything else → Astro: /api/preview/, /api/forms/{id}/, and the
 //                    404 page for unknown paths
 //   queue  FORMS_QUEUE → deliver submissions to Wagtail; the dead letter
-//                    queue → log and alert (src/lib/forms/consumer.ts)
+//                    queue → keep in R2, log and alert (src/lib/forms/consumer.ts)
 import { handle } from '@astrojs/cloudflare/handler';
-import site from './generated/site.json';
 import { deliverBatch, handleDeadLetters } from './lib/forms/consumer';
 import { cloudflareMailer } from './lib/forms/mailer';
 import { handleMedia, MEDIA_PREFIX } from './lib/media';
+
+/**
+ * The host search engines may index (src/lib/seo.ts), written by the content
+ * sync. A fresh checkout has not synced yet (`astro dev` starts before the
+ * loaders run); until then, as on staging, nothing is indexable.
+ */
+const site =
+  Object.values(import.meta.glob<{ indexable_host: string | null }>('./generated/site.json', { eager: true, import: 'default' }))[0] ??
+  { indexable_host: null };
 
 /** caches.default: the DOM lib (for src/scripts/) also declares `caches`, and its type wins. */
 const edgeCache = () => (caches as unknown as { default: Cache }).default;
@@ -37,6 +45,7 @@ export default {
         from: env.FORMS_FROM_EMAIL,
         alertTo: env.FORMS_ALERT_EMAIL,
         cmsUrl: env.CMS_URL ?? 'the CMS',
+        archive: env.MEDIA,
       });
       return;
     }
@@ -46,6 +55,10 @@ export default {
       batch.retryAll({ delaySeconds: 3600 });
       return;
     }
-    await deliverBatch(batch, { cmsUrl: env.CMS_URL, signingSecret: env.FORMS_SIGNING_SECRET });
+    await deliverBatch(batch, {
+      cmsUrl: env.CMS_URL,
+      signingSecret: env.FORMS_SIGNING_SECRET,
+      deadLetters: env.FORMS_DEAD_LETTERS,
+    });
   },
 } satisfies ExportedHandler<Env>;

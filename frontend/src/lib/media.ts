@@ -63,7 +63,7 @@ function contentType(object: HeadObject): string {
   return object.httpMetadata?.contentType || 'application/octet-stream';
 }
 
-function objectHeaders(object: HeadObject, robots: string | null | undefined): Headers {
+function objectHeaders(object: HeadObject): Headers {
   const type = contentType(object);
   const headers = new Headers({
     'Content-Type': type,
@@ -83,8 +83,21 @@ function objectHeaders(object: HeadObject, robots: string | null | undefined): H
   if (object.key.startsWith('media/documents/') && !INLINE_DOCUMENT_TYPES.has(type.split(';')[0]!.trim().toLowerCase())) {
     headers.set('Content-Disposition', 'attachment');
   }
-  if (robots) headers.set('X-Robots-Tag', robots);
   return headers;
+}
+
+/**
+ * Sets X-Robots-Tag on the way out, never in the edge cache: a response
+ * cached on the production host while the site was in staging would keep
+ * its noindex for a year after going live. Responses cached before this
+ * rule lose a stale header the same way.
+ */
+function withRobots(response: Response, robots: string | null | undefined): Response {
+  if (!robots && !response.headers.has('X-Robots-Tag')) return response;
+  const headers = new Headers(response.headers);
+  if (robots) headers.set('X-Robots-Tag', robots);
+  else headers.delete('X-Robots-Tag');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function stripWeak(tag: string): string {
@@ -159,7 +172,7 @@ export async function handleMedia(request: Request, deps: MediaDeps): Promise<Re
   const key = mediaKey(url.pathname);
   if (key === null) return textResponse(404, 'Not Found');
   try {
-    return await serve(request, url, key, deps);
+    return withRobots(await serve(request, url, key, deps), deps.robots);
   } catch (error) {
     // R2 or the cache failed: a short uncached error, not the runtime's exception page.
     console.error({ event: 'media.failed', key, error: String(error) });
@@ -179,7 +192,7 @@ async function serve(request: Request, url: URL, key: string, deps: MediaDeps): 
   if (isHead || rangeHeader !== null || conditional) {
     const object = await deps.bucket.head(key);
     if (!object) return textResponse(404, 'Not Found');
-    const headers = objectHeaders(object, deps.robots);
+    const headers = objectHeaders(object);
     if (notModified(request, object)) {
       headers.delete('Content-Length');
       return new Response(null, { status: 304, headers });
@@ -200,7 +213,7 @@ async function serve(request: Request, url: URL, key: string, deps: MediaDeps): 
 
   const object = await deps.bucket.get(key);
   if (!object) return textResponse(404, 'Not Found');
-  const response = new Response(object.body, { status: 200, headers: objectHeaders(object, deps.robots) });
+  const response = new Response(object.body, { status: 200, headers: objectHeaders(object) });
   if (deps.cache && object.size <= MAX_CACHED_BYTES) {
     deps.waitUntil(deps.cache.put(new Request(`${url.origin}${url.pathname}`), response.clone()));
   }

@@ -31,7 +31,10 @@ The root [AGENTS.md](../AGENTS.md) applies. Specific to `backend/`:
   `ops/site/provision.sh` too.
 - **Background work runs as django-tasks** (`headless/tasks.py`). Tasks must
   be safe to run late (the tick timer runs them while the backend sleeps) and
-  more than once.
+  more than once. Locally, keep `manage.py db_worker` running next to
+  `runserver` (or run `manage.py tick`): snapshot updates, build triggers and
+  Wagtail's reference index updates, which invalidation relies on, wait in
+  the database until then.
 - **The backend sends no email** (no provider). Form notifications come from
   the frontend Worker.
 - Tests run with the immediate task backend and SQLite (`config/settings/test.py`).

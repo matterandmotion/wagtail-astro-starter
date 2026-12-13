@@ -128,8 +128,10 @@ class TestLinks:
             ("https://example.org", True),
             ("mailto:hello@example.com", True),
             ("tel:+4412345", True),
-            ("http://example.org", False),
+            # Some partner sites still have no https; the frontend links to them too.
+            ("http://example.org", True),
             ("javascript:alert(1)", False),
+            ("ftp://example.org", False),
             ("https://", False),
         ],
     )

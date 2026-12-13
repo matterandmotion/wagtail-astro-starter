@@ -28,13 +28,19 @@ export const sitePath = z
   .string()
   .regex(/^\/(?:[^\s?#/][^\s?#]*\/)?$/, 'must be a site path that starts and ends with "/"');
 const mediaPath = z.string().regex(/^\/media\/\S+$/, 'must be a /media/ path');
-/** A site path (page or document) or an absolute https:, mailto: or tel: URL. */
+/**
+ * A site path (page or document) or an absolute http(s):, mailto: or tel: URL.
+ * The backend normalises what editors type (no spaces, ASCII domains) and
+ * accepts the same schemes (backend/core/validators.py).
+ */
 const href = z
   .string()
   .regex(
-    /^(?:\/(?!\/)\S*|https:\/\/\S+|mailto:\S+|tel:\S+)$/,
-    'must be a site path or an https:, mailto: or tel: URL',
+    /^(?:\/(?!\/)\S*|https?:\/\/\S+|mailto:\S+|tel:\S+)$/,
+    'must be a site path or an http(s):, mailto: or tel: URL',
   );
+/** An address the Worker can send to: the form browsers accept, as the backend checks it. */
+const emailAddress = z.email({ pattern: z.regexes.html5Email });
 const absoluteUrl = z.url({ protocol: /^https?$/ });
 
 /** Error text for an unknown discriminator, so a build fails with a readable reason. */
@@ -168,9 +174,11 @@ export const formSchema = z.object({
   // The page pk; 0 only in the preview of a page that was never saved.
   id: z.number().int().nonnegative(),
   submit_label: z.string().min(1),
-  fields: z.array(formFieldSchema).min(1),
+  // The admin requires a field before publishing; a page published before
+  // that rule shows no form rather than failing the build.
+  fields: z.array(formFieldSchema),
   // Used only by the Worker at runtime; never rendered into HTML.
-  notification: z.object({ to: z.array(z.email()), subject: z.string() }),
+  notification: z.object({ to: z.array(emailAddress), subject: z.string() }),
 });
 
 export const articleSummarySchema = z.object({
@@ -339,7 +347,7 @@ export const redirectsSchema = z.object({
     z.object({
       // No whitespace: each item becomes one `from to status` line in _redirects.
       from: z.string().regex(/^\/\S*$/, 'must be a site path without spaces'),
-      to: z.string().regex(/^(?:\/(?!\/)\S*|https:\/\/\S+)$/, 'must be a site path or an https URL'),
+      to: z.string().regex(/^(?:\/(?!\/)\S*|https?:\/\/\S+)$/, 'must be a site path or an http(s) URL'),
       status: z.literal([301, 302, 303, 307, 308]),
     }),
   ),

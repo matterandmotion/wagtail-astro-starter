@@ -18,8 +18,8 @@ Requirements: Linux or macOS (the benchmark reads memory from `/proc`, so
 Linux only), Node 24, pnpm and uv, with `uv sync` done in `backend/` and
 `pnpm install` done once in `frontend/` (the copies install from the pnpm
 store, offline when they can). No Cloudflare account and no network calls to
-Cloudflare: the deploy hook is a local stand-in, and IndexNow points at an
-`.invalid` host.
+Cloudflare: the deploy hook and the build status API are a local stand-in,
+and IndexNow points at an `.invalid` host.
 
 ## How it is wired
 
@@ -34,10 +34,13 @@ Cloudflare: the deploy hook is a local stand-in, and IndexNow points at an
 - **Frontend**: `frontend/` copied without `node_modules`, build output, caches,
   generated files or env files, then built with `pnpm build`: the production
   wrapper, with the full or incremental decision, the incremental cache and
-  all four gates. The suite reads the wrapper's log to see which entries were
+  all five gates. The suite reads the wrapper's log to see which entries were
   fetched and which pages were rendered or restored.
-- **Deploy hook**: `lib/hook.mjs`, a local HTTP server answering like
-  Cloudflare's Workers Builds hook; the suite counts the calls.
+- **Deploy hook and build status**: `lib/hook.mjs`, a local HTTP server
+  answering like Cloudflare's Workers Builds hook (the suite counts the
+  calls) and its build status API (every triggered build succeeded). The
+  backend gets test credentials and `CLOUDFLARE_API_URL` pointing there, so
+  build tracking, a go-live requirement, is on.
 
 ### How a content change reaches a build
 
@@ -54,7 +57,7 @@ A change marks snapshot keys dirty. Two paths take it from there:
    or the tick, editing an image or a Person does not mark the pages that use
    them. In production both run (`worker.service`, `tick.timer`); in local
    development, run `uv run python manage.py db_worker` or call `tick` now and
-   then.
+   then. `seed_demo` runs the tasks it queues itself.
 
 `cms.py` therefore runs `manage.py tick` after each change, as production
 would (`--no-tick` skips it, which scenario 3 uses).
@@ -74,8 +77,9 @@ would (`--no-tick` skips it, which scenario 3 uses).
 | 9a | Add a section with a child, linked from the home page | The two new pages and the home page fetched and rendered |
 | 9 | Change the section's slug | Section, child and linking page fetched; old paths gone; automatic redirects for the section and its child; the home page links to the new path |
 | 10 | Add a redirect | In `_redirects`, no page rendered |
+| 10b | Add a redirect from a live page's address | Left out of `_redirects` (the page wins, as in Wagtail), the page still built, `check:redirects` passes, the admin's list of ignored redirects gives the reason |
 | 11 | Backend stopped | The build fails with a clear message, the previous output stays intact; after a restart the next build succeeds without fetching or rendering anything (the incremental cache was kept) |
-| 12 | Go live (SEO package view) | One hook call, a full build, every page rendered, `robots.txt` with `Sitemap:` and `Content-Signal`, no `noindex` page, `X-Robots-Tag` lifted on the production host only, the IndexNow key file, `check:seo` reports live |
+| 12 | Go live (SEO package view) | One hook call; the first build fails before Astro runs because the site has a form and no `FORMS_ALERT_EMAIL`, leaving the output intact; with the address set, a full build, every page rendered, `robots.txt` with `Sitemap:` and `Content-Signal`, no `noindex` page, `X-Robots-Tag` lifted on the production host only, the IndexNow key file, `check:seo` reports live |
 | 13 | Wrong build token | Fails at once with HTTP 401 (no retries), previous output intact |
 
 ## Runtime smoke test (`runtime.mjs`)

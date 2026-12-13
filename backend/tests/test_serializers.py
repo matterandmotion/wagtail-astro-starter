@@ -1,15 +1,19 @@
+import datetime
 import hashlib
 import json
 
 import pytest
 from django.core.files.base import ContentFile
+from django.utils import timezone
 from wagtail.contrib.redirects.models import Redirect
 from wagtail.documents import get_document_model
+from wagtail.embeds.exceptions import EmbedNotFoundException
+from wagtail.embeds.models import Embed
 
 from headless.hashing import canonical_json, content_hash
 from headless.serializers.common import focal_point
 from headless.serializers.entries import serialize_entry
-from headless.serializers.redirects import serialize_redirects, source_path
+from headless.serializers.redirects import serialize_redirects, skipped_redirects, source_path
 from headless.serializers.richtext import richtext_segments
 from headless.serializers.site import serialize_globals
 from pages.models import ArticlePage, FormField, FormPage
@@ -104,20 +108,53 @@ class TestRichText:
         assert segment["image"]["alt"] == "Specific"
         assert segment["format"] == "fullwidth"
 
-    def test_embeds_are_html_segments(self, monkeypatch):
-        monkeypatch.setattr(
-            "headless.serializers.richtext.embed_to_frontend_html",
-            lambda url: f'<div><iframe src="{url}"></iframe></div>',
-        )
+    @pytest.fixture
+    def finder(self, monkeypatch):
+        """The oEmbed provider: set `finder.fail` to make it unreachable."""
+
+        def find(url, max_width=None, max_height=None):
+            if find.fail:
+                raise EmbedNotFoundException
+            return {
+                "html": f'<iframe src="{url}"></iframe>',
+                "type": "video",
+                "width": 640,
+                "height": 360,
+            }
+
+        find.fail = False
+        monkeypatch.setattr("wagtail.embeds.embeds.get_finder_for_embed", find)
+        return find
+
+    def test_embeds_are_html_segments(self, finder):
         segments = richtext_segments(
             '<p>Watch</p><embed embedtype="media" url="https://video.example.com/1"/>'
         )
-        assert segments == [
-            {
-                "kind": "html",
-                "html": '<p>Watch</p><div><iframe src="https://video.example.com/1"></iframe></div>',
-            }
-        ]
+        [segment] = segments
+        assert segment["kind"] == "html"
+        assert segment["html"].startswith("<p>Watch</p><div")
+        assert '<iframe src="https://video.example.com/1"></iframe>' in segment["html"]
+
+    def test_an_expired_embed_is_kept_when_the_provider_fails(self, finder, caplog):
+        html = '<embed embedtype="media" url="https://video.example.com/1"/>'
+        [fresh] = richtext_segments(html)
+        Embed.objects.update(cache_until=timezone.now() - datetime.timedelta(days=1))
+        finder.fail = True
+
+        # Wagtail alone would render "" here and the video would vanish from the site.
+        assert richtext_segments(html) == [fresh]
+        assert "using the stored copy" in caplog.text
+
+    def test_an_embed_never_fetched_becomes_a_link(self, finder, caplog):
+        finder.fail = True
+        [segment] = richtext_segments(
+            '<embed embedtype="media" url="https://video.example.com/1?a=1&amp;b=2"/>'
+        )
+        assert segment["html"] == (
+            '<p><a href="https://video.example.com/1?a=1&amp;b=2">'
+            "https://video.example.com/1?a=1&amp;b=2</a></p>"
+        )
+        assert "linking to it instead" in caplog.text
 
     def test_empty_rich_text(self):
         assert richtext_segments("") == []
@@ -337,6 +374,10 @@ class TestRedirects:
             ("/", "/"),
             ("/files/brochure.pdf", "/files/brochure.pdf"),
             ("/search?q=x", None),
+            # Wagtail stores spaces and non-ASCII characters decoded.
+            ("/old page", "/old%20page/"),
+            ("/über-uns", "/%C3%BCber-uns/"),
+            ("/already%20encoded", "/already%20encoded/"),
         ],
     )
     def test_source_paths(self, old_path, expected):
@@ -356,4 +397,73 @@ class TestRedirects:
         assert items == [
             {"from": "/old-about/", "to": "/about/", "status": 301},
             {"from": "/promo/", "to": "https://partner.example.org/", "status": 302},
+        ]
+        [skipped] = skipped_redirects()
+        assert skipped.redirect.old_path == "/to-draft"
+        assert skipped.reason == "Its target page is not live."
+
+    def test_a_live_page_wins_over_a_redirect(self, home):
+        # Wagtail redirects only when no page answers; Cloudflare would redirect
+        # before serving the page, so the redirect is left out.
+        about = standard_page(home, "About")
+        team = standard_page(home, "Team")
+        Redirect.objects.create(old_path="/about", redirect_page=team)
+
+        assert serialize_redirects()["items"] == []
+        [skipped] = skipped_redirects()
+        assert skipped.reason.startswith("A live page has this address")
+
+        about.unpublish()
+        assert serialize_redirects()["items"] == [
+            {"from": "/about/", "to": "/team/", "status": 301}
+        ]
+
+    def test_a_page_at_a_decoded_address_wins_too(self, home):
+        standard_page(home, "Über uns", slug="über-uns")
+        Redirect.objects.create(old_path="/über-uns", redirect_link="https://example.org/")
+        assert serialize_redirects()["items"] == []
+
+    def test_renaming_a_page_back_leaves_its_old_redirect_out(self, home):
+        # Renaming a page back to its old slug leaves a redirect from the page's
+        # own address, which on Cloudflare would loop.
+        about = standard_page(home, "About", slug="about-us")
+        Redirect.objects.create(old_path="/about-us", redirect_page=about)
+
+        assert serialize_redirects()["items"] == []
+        [skipped] = skipped_redirects()
+        assert skipped.reason.startswith("A live page has this address")
+
+    def test_redirects_to_themselves_are_left_out(self, home):
+        # A page route (RoutablePageMixin) is not a page address of its own.
+        about = standard_page(home, "About")
+        Redirect.objects.create(
+            old_path="/about/team", redirect_page=about, redirect_page_route_path="/team/"
+        )
+        assert serialize_redirects()["items"] == []
+        [skipped] = skipped_redirects()
+        assert skipped.reason == "It redirects to itself."
+
+    @pytest.mark.parametrize(
+        ("link", "expected"),
+        [
+            ("https://partner.example.org/a page", "https://partner.example.org/a%20page"),
+            ("https://bücher.de/", "https://xn--bcher-kva.de/"),
+            # http targets are allowed on both sides (see core.validators).
+            ("http://legacy.example.org/", "http://legacy.example.org/"),
+            ("ftp://files.example.org/", None),
+        ],
+    )
+    def test_link_targets(self, home, link, expected):
+        Redirect.objects.create(old_path="/old", redirect_link=link)
+        items = serialize_redirects()["items"]
+        assert [item["to"] for item in items] == ([expected] if expected else [])
+        if expected is None:
+            [skipped] = skipped_redirects()
+            assert "not a web address" in skipped.reason
+
+    def test_sources_are_encoded(self, home):
+        about = standard_page(home, "About")
+        Redirect.objects.create(old_path="/old page", redirect_page=about)
+        assert serialize_redirects()["items"] == [
+            {"from": "/old%20page/", "to": "/about/", "status": 301}
         ]

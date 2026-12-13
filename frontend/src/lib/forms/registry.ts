@@ -24,11 +24,15 @@ export type RegistryField = z.infer<typeof registryFieldSchema>;
 export type FormDefinition = z.infer<typeof formDefinitionSchema>;
 export type FormRegistry = z.infer<typeof formRegistrySchema>;
 
-/** Every form page's definition, keyed by form id, in id order (stable output). */
+/**
+ * Every form page's definition, keyed by form id, in id order (stable output).
+ * A form without fields (published before the admin required one) renders no
+ * form, so it accepts no submissions either.
+ */
 export function buildFormRegistry(entries: Iterable<Entry>): FormRegistry {
   const definitions: FormDefinition[] = [];
   for (const entry of entries) {
-    if (entry.type !== 'pages.FormPage') continue;
+    if (entry.type !== 'pages.FormPage' || entry.data.form.fields.length === 0) continue;
     const { id, fields, notification } = entry.data.form;
     definitions.push({ id, title: entry.title, path: entry.path, fields, notification });
   }

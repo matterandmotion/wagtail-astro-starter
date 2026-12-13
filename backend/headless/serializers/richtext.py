@@ -6,11 +6,15 @@ that are not routable lose their href, and images become separate segments
 (original file plus dimensions and focal point, never a rendition).
 """
 
+import logging
 import re
 
+from django.template.loader import render_to_string
 from django.utils.html import escape
 from wagtail.documents import get_document_model
-from wagtail.embeds.format import embed_to_frontend_html
+from wagtail.embeds import embeds
+from wagtail.embeds.exceptions import EmbedException
+from wagtail.embeds.models import Embed
 from wagtail.images import get_image_model
 from wagtail.rich_text.rewriters import EmbedRewriter, LinkRewriter, MultiRuleRewriter
 
@@ -18,6 +22,8 @@ from core.storage import media_path
 from headless.paths import routable_lookup
 
 from .common import image_obj
+
+logger = logging.getLogger(__name__)
 
 IMAGE_FORMATS = ("fullwidth", "left", "right")
 # NUL never occurs in stored rich text, so it cannot collide with content.
@@ -50,10 +56,27 @@ def _document_links(attrs_list):
     ]
 
 
+def embed_html(url: str) -> str:
+    """The embed's HTML, as Wagtail renders it on a page.
+
+    Wagtail refetches an embed once its cache period is over and renders
+    nothing if the provider cannot be reached then; a nightly re-serialization
+    would silently drop the video. Instead the last stored copy is used, even
+    if it has expired, and without one the page links to the URL.
+    """
+    try:
+        embed = embeds.get_embed(url)
+    except EmbedException:
+        embed = Embed.objects.filter(hash=embeds.get_embed_hash(url)).first()
+        if embed is None:
+            logger.warning("Embed %s could not be fetched; linking to it instead", url)
+            return f'<p><a href="{escape(url)}">{escape(url)}</a></p>'
+        logger.warning("Embed %s could not be refreshed; using the stored copy", url)
+    return render_to_string("wagtailembeds/embed_frontend.html", {"embed": embed})
+
+
 def _media_embeds(attrs_list):
-    return [
-        embed_to_frontend_html(attrs["url"]) if attrs.get("url") else "" for attrs in attrs_list
-    ]
+    return [embed_html(attrs["url"]) if attrs.get("url") else "" for attrs in attrs_list]
 
 
 def richtext_segments(html: str) -> list[dict]:

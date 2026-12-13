@@ -225,6 +225,34 @@ describe('handleMedia', () => {
     expect((await handleMedia(request(PHOTO), { ...deps, robots: null })).headers.has('x-robots-tag')).toBe(false);
   });
 
+  it('never caches X-Robots-Tag, so going live takes effect at once', async () => {
+    const { deps, pending } = setup();
+    const cache = fakeCache();
+    // Cached while the site was in staging.
+    const staging = await handleMedia(request(PHOTO), { ...deps, cache, robots: 'noindex' });
+    expect(staging.headers.get('x-robots-tag')).toBe('noindex');
+    await staging.arrayBuffer();
+    await Promise.all(pending);
+    expect(cache.store.get(`https://www.example.com${PHOTO}`)!.headers.has('x-robots-tag')).toBe(false);
+
+    // Live: the same cached file is now indexable, and a HEAD agrees.
+    const live = await handleMedia(request(PHOTO), { ...deps, cache, robots: null });
+    expect(live.status).toBe(200);
+    expect(live.headers.has('x-robots-tag')).toBe(false);
+    expect(await live.text()).toHaveLength(100);
+    const head = await handleMedia(request(PHOTO, { method: 'HEAD' }), { ...deps, cache, robots: 'noindex' });
+    expect(head.headers.get('x-robots-tag')).toBe('noindex');
+  });
+
+  it('drops a noindex cached before the header was set per request', async () => {
+    const { deps } = setup();
+    const cache = fakeCache();
+    cache.store.set(`https://www.example.com${PHOTO}`, new Response('old', { headers: { 'X-Robots-Tag': 'noindex', ETag: ETAG } }));
+    const response = await handleMedia(request(PHOTO), { ...deps, cache, robots: null });
+    expect(response.headers.has('x-robots-tag')).toBe(false);
+    expect(await response.text()).toBe('old');
+  });
+
   it('stores full responses in the edge cache and answers later requests from it', async () => {
     const { deps, bucket, pending } = setup();
     const cache = fakeCache();

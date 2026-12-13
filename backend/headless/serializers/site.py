@@ -3,7 +3,7 @@ from headless.seo import site_identity, site_seo
 from site_settings.models import FooterSettings, ImageSettings, NavigationSettings, TrackingSettings
 
 from . import SCHEMA_VERSION
-from .links import link_obj, page_link_obj
+from .links import external_href, link_obj, page_link_obj
 from .richtext import richtext_segments
 
 
@@ -53,8 +53,9 @@ def serialize_globals() -> dict:
         "footer": {
             "text": richtext_segments(footer.text),
             "social": [
-                {"platform": block.value["platform"], "url": block.value["url"]}
+                {"platform": block.value["platform"], "url": url}
                 for block in footer.social
+                if (url := external_href(block.value["url"], web_only=True))
             ],
         },
     }

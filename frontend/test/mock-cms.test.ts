@@ -1,6 +1,6 @@
 // The mock CMS against the real client and sync: proves each failure mode the
 // build relies on is detected end to end, over HTTP.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -138,5 +138,14 @@ describe('contract:check', () => {
     expect(errors).toContainEqual('events.json: no schema for this fixture; add it to scripts/contract-check.mjs');
     expect(errors).toContainEqual(expect.stringMatching(/^globals\.json does not match the contract/));
     expect(errors).toContainEqual(expect.stringMatching(/manifest vs entries: manifest lists page:20, entries\.json does not contain it/));
+  });
+
+  it('checks each subdirectory as a set of its own', async () => {
+    await mkdir(join(dir, 'edge-cases'));
+    await writeFile(join(dir, 'edge-cases', 'redirects.json'), JSON.stringify(await authorized('redirects')));
+    await writeFile(join(dir, 'edge-cases', 'globals.json'), JSON.stringify({ schema_version: 1 }));
+    const result = await checkContractFixtures({ dir });
+    expect(result.checked).toEqual(['edge-cases/globals.json', 'edge-cases/redirects.json']);
+    expect(result.errors).toEqual([expect.stringMatching(/^edge-cases\/globals\.json does not match the contract/)]);
   });
 });

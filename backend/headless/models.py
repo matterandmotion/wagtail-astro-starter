@@ -88,6 +88,7 @@ class Deployment(models.Model):
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         TRIGGERING = "triggering", "Triggering"
+        RETRYING = "retrying", "Waiting to retry"
         SKIPPED = "skipped", "Skipped (no deploy hook configured)"
         DEDUPLICATED = "deduplicated", "Merged into a queued build"
         QUEUED = "queued", "Queued"
@@ -99,6 +100,10 @@ class Deployment(models.Model):
 
     # A build has been requested from Cloudflare and its outcome is still unknown.
     PENDING_STATUSES = (Status.QUEUED, Status.DEDUPLICATED, Status.BUILDING)
+    # The website did not get the change: shown to editors on the dashboard.
+    FAILED_STATUSES = (Status.FAILED, Status.ERROR)
+    # Statuses that say how the website build went.
+    OUTCOME_STATUSES = (Status.SUCCEEDED, Status.CANCELLED, *FAILED_STATUSES)
 
     reason = models.CharField(max_length=255)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.SCHEDULED)
@@ -112,6 +117,8 @@ class Deployment(models.Model):
     )
     requested_at = models.DateTimeField(auto_now_add=True)
     triggered_at = models.DateTimeField(null=True, blank=True)
+    # Deploy hook calls made so far; failed calls are retried a few times.
+    trigger_attempts = models.PositiveSmallIntegerField(default=0, db_default=0, editable=False)
     finished_at = models.DateTimeField(null=True, blank=True)
     build_uuid = models.UUIDField(null=True, blank=True)
     build_outcome = models.CharField(max_length=32, blank=True)
@@ -145,15 +152,32 @@ class Deployment(models.Model):
         return self.status not in (
             self.Status.SCHEDULED,
             self.Status.TRIGGERING,
+            self.Status.RETRYING,
             *self.PENDING_STATUSES,
         )
 
 
 class FormIntake(models.Model):
-    """Records each delivered submission id so retried deliveries are stored once."""
+    """Records each delivered submission id so retried deliveries are stored once.
+
+    The frontend validated a submission against the form as it was built, and
+    the visitor saw it succeed. If the form has changed or gone by the time it
+    arrives, it is stored anyway and flagged for review (`review_reason`), with
+    the data as received; the admin lists those under Reports.
+    """
+
+    class ReviewReason(models.TextChoices):
+        INVALID_DATA = "invalid_data", "Does not match the form as it is now"
+        FORM_NOT_LIVE = "form_not_live", "The form page is not live"
+        FORM_MISSING = "form_missing", "The form page no longer exists"
 
     submission_id = models.UUIDField(primary_key=True)
-    page = models.ForeignKey("wagtailcore.Page", on_delete=models.CASCADE, related_name="+")
+    # Null once the page is deleted, or when it was gone before the submission arrived.
+    page = models.ForeignKey(
+        "wagtailcore.Page", null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    # The page id the submission was made on, kept when the page is gone.
+    form_id = models.PositiveIntegerField(null=True)
     # Kept when an editor deletes the submission, so a late retry does not resurrect it.
     form_submission = models.ForeignKey(
         "wagtailforms.FormSubmission",
@@ -162,6 +186,26 @@ class FormIntake(models.Model):
         related_name="+",
     )
     received_at = models.DateTimeField(auto_now_add=True)
+    submitted_at = models.DateTimeField(null=True)
+    review_reason = models.CharField(
+        max_length=32, choices=ReviewReason.choices, blank=True, default="", db_default=""
+    )
+    # For flagged submissions: the data as received, and why the form rejected it.
+    data = models.JSONField(null=True, blank=True)
+    errors = models.JSONField(null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
 
     def __str__(self):
         return str(self.submission_id)
+
+    @classmethod
+    def to_review(cls):
+        """Flagged submissions nobody has marked as reviewed yet."""
+        return cls.objects.exclude(review_reason="").filter(reviewed_at__isnull=True)

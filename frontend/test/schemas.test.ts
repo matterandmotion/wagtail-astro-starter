@@ -58,16 +58,38 @@ describe('entrySchema', () => {
   it('rejects link targets that are not paths or safe URLs', () => {
     const entry = fixtureEntry('page:4') as EntryOf<'pages.StandardPage'>;
     const block = entry.data.body[1] as BlockOf<'call_to_action'>;
-    for (const href of ['javascript:alert(1)', 'http://insecure.example/', '//cdn.example/x']) {
+    for (const href of ['javascript:alert(1)', 'ftp://files.example/', '//cdn.example/x', 'tel:+44 20 7946 0958']) {
       block.value.link = { label: 'x', href, external: true };
       expect(entrySchema.safeParse(entry).success, href).toBe(false);
     }
   });
 
-  it('requires valid notification addresses on form pages', () => {
+  it('accepts the links the backend normalises, http included (as the backend does)', () => {
+    const entry = fixtureEntry('page:4') as EntryOf<'pages.StandardPage'>;
+    const block = entry.data.body[1] as BlockOf<'call_to_action'>;
+    for (const href of ['http://partner.example/', 'tel:+442079460958', 'mailto:a@b.example?subject=Hi%20there', 'https://xn--bcher-kva.example/']) {
+      block.value.link = { label: 'x', href, external: true };
+      expect(entrySchema.safeParse(entry).success, href).toBe(true);
+    }
+  });
+
+  it('requires notification addresses the mailer can send to, as the backend checks them', () => {
     const entry = fixtureEntry('page:7') as EntryOf<'pages.FormPage'>;
-    entry.data.form.notification.to = ['not-an-address'];
-    expect(entrySchema.safeParse(entry).success).toBe(false);
+    const accepts = (address: string) => {
+      entry.data.form.notification.to = [address];
+      return entrySchema.safeParse(entry).success;
+    };
+    expect(accepts('info@xn--bcher-kva.example')).toBe(true);
+    expect(accepts('a!b@example.com')).toBe(true);
+    expect(accepts('not-an-address')).toBe(false);
+    expect(accepts('info@bücher.example')).toBe(false);
+    expect(accepts('ops@[192.0.2.1]')).toBe(false);
+  });
+
+  it('accepts a form page published before forms needed a field', () => {
+    const entry = fixtureEntry('page:7') as EntryOf<'pages.FormPage'>;
+    entry.data.form.fields = [];
+    expect(entrySchema.safeParse(entry).success).toBe(true);
   });
 });
 
@@ -104,6 +126,7 @@ describe('redirectsSchema', () => {
     expect(parse({})).toBe(true);
     expect(parse({ status: 410 })).toBe(false);
     expect(parse({ from: '/a b/' })).toBe(false);
-    expect(parse({ to: 'http://insecure.example/' })).toBe(false);
+    expect(parse({ to: 'http://legacy.example/' })).toBe(true);
+    expect(parse({ to: 'ftp://files.example/' })).toBe(false);
   });
 });

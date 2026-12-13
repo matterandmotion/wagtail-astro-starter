@@ -19,8 +19,11 @@ Where to look:
 ## Build failing
 
 The wrapper prints `[build] failed: …` as its last line, and the reason a
-build was full or incremental at the top. The previous deployment stays live,
-and the next build is a full one.
+build was full or incremental at the top. An incremental build that failed
+after the content synced has already been retried once as a full build
+(`[build] retrying as a full build`). The previous deployment stays live,
+the next build is a full one, and editors see "The website was not updated"
+on the dashboard until a deployment succeeds.
 
 | Error contains | Cause | Fix |
 | --- | --- | --- |
@@ -36,7 +39,9 @@ and the next build is a full one.
 | `collides with a path the frontend owns` | a page uses a reserved top-level slug | rename the page's slug |
 | `No template for page type` / no component for a block | the CMS has a type the frontend does not know | add the template or block component, or deploy the frontend that has it |
 | `redirects; Cloudflare static assets allow at most 2000` | too many redirects | delete old redirects in Settings › Redirects |
+| `FORMS_ALERT_EMAIL in cloudflare.config.ts is empty` | the site is live, has a form, and nobody would hear of submissions the CMS cannot store | set `FORMS_ALERT_EMAIL` in `frontend/cloudflare.config.ts` and push |
 | `check:links` failed | a page links to a missing page or file | fix the link in the CMS, or add a redirect |
+| `check:redirects` failed | a redirect would hide a built page or loops (the backend leaves those out, so this means a backend bug or a hand-made `_redirects` line) | admin › Deployments lists the redirects the backend leaves out; report the rest as a bug |
 | `check:assets` failed | a cached page references a bundle this build did not produce | **Rebuild now** (a build after a failure is always full); if it happens again, report it as an incremental build bug |
 | `check:seo` failed | indexing rules broken (staging page indexable, live site all noindex, wrong `X-Robots-Tag`) or a page missing a title, description, canonical or JSON-LD | read the listed pages; on a live site check the production URL in Settings › Site status |
 | `check:bundle` failed | content data in the Worker, or Worker over budget | an on-demand route imports `astro:content` or `src/lib/site.ts`; remove the import |
@@ -57,11 +62,15 @@ content), or `pnpm build:mock` for code problems.
      them; otherwise check `journalctl -u site-X-worker`.
    - *Skipped (no deploy hook configured)*: set `CLOUDFLARE_DEPLOY_HOOK_URL`
      ([DEPLOYMENT.md](DEPLOYMENT.md#5-connect-the-backend-to-workers-builds)).
-   - *Could not trigger*: the hook URL is wrong or was deleted. Create a new
-     hook, update the variable, restart, **Rebuild now**.
+   - *Waiting to retry*: the deploy hook call failed (the message says why);
+     it is retried after 1, 5 and 15 minutes.
+   - *Could not trigger*: every attempt failed. The hook URL is wrong or was
+     deleted, or Cloudflare refused it for a while. Create a new hook if
+     needed, update the variable, restart, **Rebuild now**.
    - *Queued* or *Building* for a long time: look at the build in Cloudflare.
-     Without `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers CI
-     Read) the outcome is never shown.
+   - *Status unknown*: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+     (Workers CI Read) are not set, so the outcome is never fetched; look at
+     the build in Cloudflare, and set them (going live requires them).
    - *Failed*: see [Build failing](#build-failing).
 2. **Succeeded but the page looks old**: hard-reload (browsers may keep
    HTML); check whether the page's content really is in the change (the
@@ -86,11 +95,23 @@ an invalidation rule missed a dependency.
 A one-off drift right after a deploy that changed serializers is expected
 only if `rebuild_snapshots` did not run; check the deploy log.
 
+## Form submissions to review
+
+**Reports › Form submissions to review** (also counted on the dashboard)
+lists submissions that arrived after their form changed, was unpublished or
+was deleted. They are stored with the data as the visitor sent it; their
+notification email went out at the time. Contact the visitor if needed, then
+**Mark as reviewed**. Users need the "Can view form intake" permission to
+see the list and "Can change form intake" to mark entries (Settings ›
+Groups).
+
 ## Form deliveries failing, dead-letter alert
 
 The alert email ("Form submissions not stored") contains every affected
-submission. The notification emails were sent when the visitors submitted;
-only the records in Wagtail are missing.
+submission and the R2 key it is kept under
+(`form-dead-letters/{date}/{submission_id}.json` in the site's bucket). The
+notification emails were sent when the visitors submitted; only the records
+in Wagtail are missing.
 
 1. In the Worker logs, find `forms.delivery_retry` and
    `forms.delivery_permanent_failure` events; `detail` holds the HTTP status
@@ -101,13 +122,19 @@ only the records in Wagtail are missing.
    | `HTTP 401 bad_signature` | `FORMS_SIGNING_SECRET` differs between Worker and backend, or the VPS clock is off by more than 300 s | make the secrets equal; check `timedatectl` |
    | `timed out`, `network error`, `HTTP 502/503/504` | backend not reachable | [Backend not waking](#backend-not-waking) |
    | `HTTP 500` | backend error | backend logs |
-   | `HTTP 400 invalid_data` / `invalid_payload` / `too_large` | the form changed after the visitor submitted, or the data does not fit it | enter the submission by hand if needed (it is in the log event) |
-   | `HTTP 404 form_not_found` | the form page was unpublished or deleted | republish it, or enter the submission by hand |
+   | `HTTP 400 invalid_payload` / `too_large` | the Worker sent something the backend cannot read (a bug, or a frontend and backend on different contract versions) | enter the submission by hand; report the bug |
+   | `HTTP 404` | `CMS_URL` points at the wrong place, or a backend older than this starter (`form_not_found`) | fix `CMS_URL`, or deploy the backend; enter the submission by hand |
    | `forms.misconfigured` | `CMS_URL` or `FORMS_SIGNING_SECRET` missing on the Worker | set it; the batch is retried hourly, so deliveries resume within an hour (each hour uses up one of the 12 retries) |
 
 2. Retried deliveries recover by themselves once the cause is fixed (up to
    about 7 hours after submission). Dead-lettered ones do not: enter them in
-   Wagtail by hand from the alert or the `forms.dead_letter` log event.
+   Wagtail by hand from the alert, the R2 object or the `forms.dead_letter`
+   log event, then delete the R2 object (it holds personal data).
+3. No alert arrived but `forms.dead_letter` events exist: look for
+   `forms.dead_letter_alert_failed` (the alert is retried for about two days)
+   and `forms.dead_letter_given_up` (the last attempt; the submission is in
+   R2 under `archived_as`). Check that `FORMS_ALERT_EMAIL` and
+   `FORMS_FROM_EMAIL` are set and allowed by Email Service.
 
 Visitors seeing errors instead:
 

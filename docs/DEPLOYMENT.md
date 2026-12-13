@@ -40,8 +40,9 @@ Then edit the per-site block at the top of `frontend/cloudflare.config.ts`:
 - `SITE`: the Worker name;
 - `FORMS_FROM_EMAIL`: the sender of form notifications, on a domain you will
   onboard to Email Service;
-- `FORMS_ALERT_EMAIL`: who hears about submissions that could not be stored
-  (empty for logs only).
+- `FORMS_ALERT_EMAIL`: who hears about submissions that could not be stored.
+  May stay empty while the site is in staging (each build warns); a live
+  site with a form refuses to build without it.
 
 Commit and push. Nothing else in the repository is site-specific.
 
@@ -188,9 +189,12 @@ custom domain can be added.
    `sudo systemctl try-restart site-example_co-web`. Previews and admin media
    links now use the production domain (media paths do not change).
 5. **Settings › Go-live checklist**: review the checks (required: production
-   URL, deploy hook; recommended: build tracking, previews on the production
+   URL, deploy hook, build tracking (`CLOUDFLARE_ACCOUNT_ID` and
+   `CLOUDFLARE_API_TOKEN`, step 5); recommended: previews on the production
    domain, organization name, default description and share image,
-   analytics), then **Go live**. This generates the IndexNow key and
+   analytics), and check that `FORMS_ALERT_EMAIL` is set in
+   `frontend/cloudflare.config.ts` if the site has a form (the live build
+   fails without it). Then **Go live**. This generates the IndexNow key and
    requests a full rebuild.
 6. **Deployments**: wait for the full rebuild to succeed. Every page URL is
    then submitted to IndexNow automatically.

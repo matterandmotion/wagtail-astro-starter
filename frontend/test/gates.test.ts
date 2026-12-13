@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkAssets } from '../scripts/gates/check-assets.mjs';
 import { checkBundle } from '../scripts/gates/check-bundle.mjs';
 import { checkLinks } from '../scripts/gates/check-links.mjs';
+import { checkRedirects } from '../scripts/gates/check-redirects.mjs';
 import { checkSeo } from '../scripts/gates/check-seo.mjs';
 import { effectiveHeaders } from '../scripts/gates/lib/headers.mjs';
 import { findTags, scriptContents } from '../scripts/gates/lib/html.mjs';
@@ -75,6 +76,38 @@ describe('check:links', () => {
   });
 });
 
+describe('check:redirects', () => {
+  it('accepts redirects from addresses no page answers', async () => {
+    await put(assetsDir, 'about/index.html', page());
+    await put(assetsDir, '_redirects', '/old/ /about/ 301\n/old%20page/ /about/ 301\n/promo/ http://partner.example.org/ 302\n');
+    expect((await checkRedirects({ assetsDir })).errors).toEqual([]);
+  });
+
+  it('fails a redirect that would hide a built page or file, however it is encoded', async () => {
+    await put(assetsDir, 'about/index.html', page());
+    await put(assetsDir, 'über-uns/index.html', page());
+    await put(assetsDir, 'robots.txt', '');
+    await put(assetsDir, '_redirects', '/about/ /team/ 301\n/%C3%BCber-uns/ /about/ 301\n/robots.txt /about/ 302\n/about /x/ 301\n');
+    const { errors } = await checkRedirects({ assetsDir });
+    expect(errors).toEqual([
+      '_redirects line 1 (/about/ /team/ 301): hides /about/index.html; a built page always wins over a redirect',
+      '_redirects line 2 (/%C3%BCber-uns/ /about/ 301): hides /über-uns/index.html; a built page always wins over a redirect',
+      '_redirects line 3 (/robots.txt /about/ 302): hides /robots.txt; a built page always wins over a redirect',
+      '_redirects line 4 (/about /x/ 301): hides /about/index.html; a built page always wins over a redirect',
+    ]);
+  });
+
+  it('fails loops and malformed lines', async () => {
+    await put(assetsDir, '_redirects', '/loop/ /loop 301\n/a page/ /b/ 301\n/x/ /y/ 200\n');
+    const { errors } = await checkRedirects({ assetsDir });
+    expect(errors).toEqual([
+      '_redirects line 1 (/loop/ /loop 301): redirects to itself',
+      '_redirects line 2 (/a page/ /b/ 301): not a "from to status" rule',
+      '_redirects line 3 (/x/ /y/ 200): not a "from to status" rule',
+    ]);
+  });
+});
+
 describe('check:assets', () => {
   it('reports /_astro/ references to files that do not exist', async () => {
     await put(assetsDir, '_astro/app.abc.js', 'import "/_astro/chunk.def.js";');
@@ -128,6 +161,27 @@ describe('check:seo', () => {
       '/about/index.html: staging page is not noindex',
       '/about/index.html: staging page loads a tracker (googletagmanager.com)',
       '_headers: staging needs "X-Robots-Tag: noindex" on every host',
+    ]);
+  });
+
+  it('fails a staging page that renders the tracking component or a configured tracker id', async () => {
+    await put(
+      factsDir,
+      'globals.json',
+      JSON.stringify({ status: 'staging', production_url: 'https://www.example.com', tracking: { ga4: 'G-ABC123', gtm: 'GTM-XYZ9', meta_pixel: '1234567890' } }),
+    );
+    await put(assetsDir, 'a/index.html', page({ head: '<script type="application/json" id="tracking-config">{}</script>' }));
+    await put(assetsDir, 'b/index.html', page({ head: '<script type="module" src="/_astro/Tracking.astro_astro_type_script_index_0_lang.k_Oba8T-.js"></script>' }));
+    await put(assetsDir, 'c/index.html', page({ head: '<script>window.dataLayer=[];gtag("config","G-ABC123")</script>' }));
+    await put(assetsDir, 'd/index.html', page({ head: '<script>fbq("init", "1234567890")</script>' }));
+    // The pixel id's digits outside a script are not a tracker (a phone number, say).
+    await put(assetsDir, 'e/index.html', page({ body: '<p>Call 1234567890</p>' }));
+    const { errors } = await checkSeo({ assetsDir, factsDir });
+    expect(errors).toEqual([
+      '/a/index.html: staging page loads a tracker (the tracking component)',
+      '/b/index.html: staging page loads a tracker (the tracking component)',
+      '/c/index.html: staging page loads a tracker (G-ABC123)',
+      '/d/index.html: staging page loads a tracker (Meta Pixel 1234567890)',
     ]);
   });
 

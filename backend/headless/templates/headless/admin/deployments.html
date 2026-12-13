@@ -1,10 +1,15 @@
 {% extends "wagtailadmin/generic/base.html" %}
+{% load wagtailadmin_tags %}
 
 {% block main_content %}
     <p>
         Publishing content schedules a rebuild of the website automatically. Changes made
         within a short delay are deployed together.
     </p>
+
+    {% if tracking_problem %}
+        {% help_block status="warning" %}<p>{{ tracking_problem }}</p>{% endhelp_block %}
+    {% endif %}
 
     {% if can_trigger %}
         <div class="w-flex w-gap-4 w-mb-8">
@@ -48,7 +53,11 @@
                             {% endwith %}
                         </td>
                         <td>
-                            {{ deployment.get_status_display }}
+                            {% if tracking_problem and deployment.status in pending_statuses %}
+                                Status unknown<br><small>Triggered; build results are not tracked.</small>
+                            {% else %}
+                                {{ deployment.get_status_display }}
+                            {% endif %}
                             {% if deployment.message %}<br><small>{{ deployment.message }}</small>{% endif %}
                         </td>
                         <td>{{ deployment.finished_at|date:"SHORT_DATETIME_FORMAT"|default:"–" }}</td>
@@ -59,5 +68,43 @@
         </table>
     {% else %}
         <p>No deployments yet.</p>
+    {% endif %}
+
+    {% if skipped_redirects %}
+        <h2 class="w-h3 w-mt-8" id="skipped-redirects">Redirects the website ignores</h2>
+        <p>
+            These redirects are not published to the website. Edit or delete them so the list
+            of redirects matches what visitors get.
+        </p>
+        <table class="listing">
+            <thead>
+                <tr>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Why it is ignored</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for skipped in skipped_redirects %}
+                    <tr>
+                        <td>
+                            {% if can_edit_redirects %}
+                                <a href="{% url 'wagtailredirects:edit' skipped.redirect.pk %}">{{ skipped.redirect.old_path }}</a>
+                            {% else %}
+                                {{ skipped.redirect.old_path }}
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if skipped.redirect.redirect_page %}
+                                Page: {{ skipped.redirect.redirect_page.title }}
+                            {% else %}
+                                {{ skipped.redirect.redirect_link|default:"–" }}
+                            {% endif %}
+                        </td>
+                        <td>{{ skipped.reason }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     {% endif %}
 {% endblock %}

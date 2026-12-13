@@ -2,7 +2,8 @@ import pytest
 
 from headless.fixtures import DEFAULT_OUTPUT_DIR, generate_fixtures
 
-FIXTURE_NAMES = ["manifest.json", "entries.json", "globals.json", "redirects.json", "preview.json"]
+PAYLOADS = ["manifest.json", "entries.json", "globals.json", "redirects.json"]
+FIXTURE_NAMES = [*PAYLOADS, "preview.json", *(f"edge-cases/{name}" for name in PAYLOADS)]
 
 
 @pytest.mark.django_db

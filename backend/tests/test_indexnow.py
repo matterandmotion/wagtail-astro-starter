@@ -189,7 +189,14 @@ class TestAnnouncing:
 
 class TestGoingLive:
     def test_going_live_rebuilds_everything_and_announces_every_page(
-        self, home, built, hook, admin_client, urlopen, django_capture_on_commit_callbacks
+        self,
+        home,
+        built,
+        hook,
+        cloudflare_api,
+        admin_client,
+        urlopen,
+        django_capture_on_commit_callbacks,
     ):
         hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
         standard_page(home, "About")

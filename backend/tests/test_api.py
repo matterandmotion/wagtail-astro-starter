@@ -3,6 +3,7 @@ from django.test import Client
 from wagtail_headless_seo.models import SiteStatus, SiteStatusSettings
 
 from headless.hashing import content_hash
+from headless.serializers import SERIALIZER_VERSION
 from headless.snapshots import full_rebuild_token
 from pages.models import StandardPage
 
@@ -76,7 +77,7 @@ class TestManifest:
         assert response["Content-Type"] == "application/json"
         body = response.json()
         assert body["schema_version"] == 1
-        assert body["full_rebuild_token"] == full_rebuild_token() == "1:0"
+        assert body["full_rebuild_token"] == full_rebuild_token() == f"{SERIALIZER_VERSION}:0"
         assert body["generated_at"].endswith("Z")
         assert body["count"] == len(body["entries"]) == 2
         assert body["entries"] == [

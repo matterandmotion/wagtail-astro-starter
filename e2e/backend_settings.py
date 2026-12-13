@@ -31,8 +31,13 @@ MEDIA_ROOT = os.path.join(_work_dir, "media")
 # The benchmark measures without DEBUG, which keeps every SQL query in memory.
 DEBUG = os.environ.get("E2E_DEBUG", "1") == "1"
 
-# Never reach the real IndexNow API (RFC 2606 reserves .invalid). Announcements
-# also need a build seen to succeed through the Cloudflare API, which is unset.
+# Build outcomes come from the suite's stand-in (lib/hook.mjs); without one,
+# an unreachable host, never the real Cloudflare API (RFC 2606 reserves .invalid).
+CLOUDFLARE_API_URL = os.environ.get(
+    "E2E_CLOUDFLARE_API_URL", "https://cloudflare-api.invalid/client/v4"
+)
+
+# Never reach the real IndexNow API.
 WAGTAIL_HEADLESS_SEO = {
     **WAGTAIL_HEADLESS_SEO,
     "INDEXNOW_ENDPOINT": "https://indexnow.invalid/indexnow",

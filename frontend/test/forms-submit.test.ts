@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Entry } from '../src/lib/cms/schemas.ts';
+import type { Entry, EntryOf } from '../src/lib/cms/schemas.ts';
 import { HONEYPOT_FIELD, TURNSTILE_FIELD } from '../src/lib/forms/fields.ts';
 import { notificationEmail, type MailMessage } from '../src/lib/forms/mailer.ts';
 import { formSubmissionMessageSchema, type FormSubmissionMessage } from '../src/lib/forms/message.ts';
@@ -81,6 +81,12 @@ describe('form registry', () => {
     expect(form).toMatchObject({ id: 7, title: 'Contact', path: '/contact/', notification: { to: ['hello@example.com'] } });
     expect(form.fields[0]).toEqual({ name: 'your_name', label: 'Your name', type: 'singleline', required: true, choices: [] });
     expect(serializeFormRegistry(registry)).not.toContain('help_text');
+  });
+
+  it('leaves out a form without fields: its page renders no form to submit', () => {
+    const empty = fixtureEntry('page:7') as EntryOf<'pages.FormPage'>;
+    empty.data.form.fields = [];
+    expect(buildFormRegistry([empty])).toEqual({});
   });
 
   it('fails when two pages claim the same form id', () => {

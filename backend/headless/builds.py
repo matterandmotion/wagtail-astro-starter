@@ -6,6 +6,10 @@ while an earlier build is still queued (`already_exists`). The deploy hook
 URL carries its own credential; the build status API needs an API token
 with Workers CI Read.
 
+A failed hook call (Cloudflare's rate limit of 10 calls a minute, a network
+blip) is retried after `TRIGGER_RETRY_DELAYS`; only when every attempt has
+failed does the deployment end as "Could not trigger".
+
 Once a build is triggered, a `sync_deployment` task checks it every
 `FOLLOW_INTERVAL` until it finishes. The task queue keeps those checks while
 the backend sleeps and the tick timer runs them, so the timer itself only
@@ -27,9 +31,10 @@ from .models import Deployment, HeadlessState
 logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT_SECONDS = 15
-BUILD_API_URL = (
-    "https://api.cloudflare.com/client/v4/accounts/{account_id}/builds/builds/{build_uuid}"
-)
+# Under settings.CLOUDFLARE_API_URL.
+BUILD_API_PATH = "/accounts/{account_id}/builds/builds/{build_uuid}"
+# Waits before the second, third and fourth deploy hook call.
+TRIGGER_RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
 # A deployment stuck while triggering (worker killed mid-request) is given up after this long.
 TRIGGERING_TIMEOUT = timedelta(minutes=15)
 # How often a triggered build is checked, and for how long after the trigger.
@@ -97,15 +102,14 @@ def request_full_rebuild(*, reason: str = "Full rebuild requested", user=None) -
         return schedule_build(reason=reason, full_rebuild=True, user=user, immediate=True)
 
 
-def _enqueue_trigger(deployment_id: int, *, delayed: bool) -> None:
+def _enqueue_trigger(deployment_id: int, *, delayed: bool, delay: timedelta | None = None) -> None:
     from .tasks import trigger_build
 
     task = trigger_build
     # Backends that cannot defer (the immediate backend in tests) run it at once.
     if delayed and task.get_backend().supports_defer:
-        task = task.using(
-            run_after=timezone.now() + timedelta(seconds=settings.BUILD_DEBOUNCE_SECONDS)
-        )
+        delay = delay if delay is not None else timedelta(seconds=settings.BUILD_DEBOUNCE_SECONDS)
+        task = task.using(run_after=timezone.now() + delay)
     task.enqueue(deployment_id)
 
 
@@ -120,9 +124,9 @@ def run_deployment(deployment_id: int) -> None:
     """Bring snapshots up to date, then call the deploy hook (body of the trigger task)."""
     from .snapshots import drain, take_changed_paths
 
-    claimed = Deployment.objects.filter(pk=deployment_id, status=Status.SCHEDULED).update(
-        status=Status.TRIGGERING, triggered_at=timezone.now()
-    )
+    claimed = Deployment.objects.filter(
+        pk=deployment_id, status__in=(Status.SCHEDULED, Status.RETRYING)
+    ).update(status=Status.TRIGGERING, triggered_at=timezone.now())
     if not claimed:
         return  # already triggered by an earlier task for the same deployment
     deployment = Deployment.objects.get(pk=deployment_id)
@@ -133,8 +137,9 @@ def run_deployment(deployment_id: int) -> None:
     except Exception as error:
         _finish(deployment, Status.ERROR, f"Content snapshots could not be updated: {error}")
         raise
-    # Everything recorded so far is in the content this build will fetch.
-    deployment.changed_paths = take_changed_paths()
+    # Everything recorded so far is in the content this build will fetch (a
+    # retry keeps the paths its earlier attempts took).
+    deployment.changed_paths = sorted({*deployment.changed_paths, *take_changed_paths()})
     deployment.save(update_fields=["changed_paths"])
 
     hook_url = settings.CLOUDFLARE_DEPLOY_HOOK_URL
@@ -143,6 +148,8 @@ def run_deployment(deployment_id: int) -> None:
         _finish(deployment, Status.SKIPPED, "No deploy hook is configured for this environment.")
         return
 
+    deployment.trigger_attempts += 1
+    deployment.save(update_fields=["trigger_attempts"])
     try:
         response = requests.post(hook_url, timeout=HTTP_TIMEOUT_SECONDS)
         response.raise_for_status()
@@ -150,11 +157,7 @@ def run_deployment(deployment_id: int) -> None:
         result = body["result"]
         build_uuid = uuid.UUID(result["build_uuid"])
     except (requests.RequestException, ValueError, KeyError, TypeError) as error:
-        # The hook URL is a credential; log the failure without it.
-        logger.warning(
-            "Deploy hook call failed for deployment %s: %s", deployment.pk, type(error).__name__
-        )
-        _finish(deployment, Status.ERROR, f"The deploy hook call failed ({type(error).__name__}).")
+        _hook_call_failed(deployment, error)
         return
 
     deployment.build_uuid = build_uuid
@@ -166,6 +169,33 @@ def run_deployment(deployment_id: int) -> None:
     deployment.save(update_fields=["build_uuid", "status", "message"])
     logger.info("Deployment %s triggered build %s", deployment.pk, build_uuid)
     _follow_later(deployment)
+
+
+def _hook_call_failed(deployment: Deployment, error: Exception) -> None:
+    """Retry the hook call later, or give up once every attempt has failed."""
+    # The hook URL is a credential; log the failure without it.
+    reason = type(error).__name__
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        reason = f"HTTP {error.response.status_code}"
+    attempts = deployment.trigger_attempts
+    logger.warning(
+        "Deploy hook call %s failed for deployment %s: %s", attempts, deployment.pk, reason
+    )
+    if attempts > len(TRIGGER_RETRY_DELAYS):
+        _finish(
+            deployment,
+            Status.ERROR,
+            f"The deploy hook call failed {attempts} times (last: {reason}).",
+        )
+        return
+    delay = TRIGGER_RETRY_DELAYS[attempts - 1]
+    deployment.status = Status.RETRYING
+    deployment.message = (
+        f"The deploy hook call failed ({reason}); trying again in "
+        f"{int(delay.total_seconds() // 60)} min."
+    )
+    deployment.save(update_fields=["status", "message"])
+    _enqueue_trigger(deployment.pk, delayed=True, delay=delay)
 
 
 def after_successful_deploy(deployment: Deployment) -> None:
@@ -231,9 +261,16 @@ def _api_credentials() -> tuple[str, str] | None:
     return (account_id, api_token) if account_id and api_token else None
 
 
+def builds_are_tracked() -> bool:
+    """Whether build outcomes can be fetched from Cloudflare (and IndexNow can follow them)."""
+    return _api_credentials() is not None
+
+
 def _check_build(deployment: Deployment, account_id: str, api_token: str) -> bool:
     """Fetch the build's status from Cloudflare and store it; False if it could not be fetched."""
-    url = BUILD_API_URL.format(account_id=account_id, build_uuid=deployment.build_uuid)
+    url = settings.CLOUDFLARE_API_URL + BUILD_API_PATH.format(
+        account_id=account_id, build_uuid=deployment.build_uuid
+    )
     try:
         response = requests.get(
             url,
@@ -287,11 +324,19 @@ def sync_deployments(*, include_followed: bool = True) -> int:
     The tick timer passes `include_followed=False` and leaves builds whose next
     check is queued (`follow_deployment`) to the task worker.
     """
+    now = timezone.now()
     stale = Deployment.objects.filter(
-        status=Status.TRIGGERING, triggered_at__lt=timezone.now() - TRIGGERING_TIMEOUT
+        status=Status.TRIGGERING, triggered_at__lt=now - TRIGGERING_TIMEOUT
     )
     for deployment in stale:
         _finish(deployment, Status.ERROR, "The deploy hook call did not complete.")
+    # A retry runs at most TRIGGER_RETRY_DELAYS[-1] after the attempt before it.
+    lost_retries = Deployment.objects.filter(
+        status=Status.RETRYING,
+        triggered_at__lt=now - TRIGGER_RETRY_DELAYS[-1] - TRIGGERING_TIMEOUT,
+    )
+    for deployment in lost_retries:
+        _finish(deployment, Status.ERROR, "The deploy hook call was not retried in time.")
 
     pending = Deployment.objects.filter(
         status__in=Deployment.PENDING_STATUSES, build_uuid__isnull=False

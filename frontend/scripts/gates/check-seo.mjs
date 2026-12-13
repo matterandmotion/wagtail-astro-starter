@@ -2,6 +2,7 @@
 // Head metadata and indexing rules. The site status comes from the content
 // sync record, never from the output being checked.
 //   staging: every page noindex, X-Robots-Tag noindex on every host, no trackers
+//            (no tracker hosts, tracking config or module, or configured ids)
 //   live:    not every page noindex, no X-Robots-Tag noindex on the production
 //            host, noindex on every other host (aliases, preview hosts)
 //   always:  exactly one title, description, canonical (absolute) and robots
@@ -14,12 +15,37 @@ import { findTags, isMain, listSiteFiles, runGateCli, scriptContents, titles } f
 import { ASSETS_DIR, SYNC_FACTS_DIR } from '../lib/paths.mjs';
 
 const TRACKER_HOSTS = ['googletagmanager.com', 'connect.facebook.net', 'facebook.com/tr'];
+/** What src/components/Tracking.astro renders: its config script and its module. */
+const TRACKING_MARKERS = ['id="tracking-config"', 'Tracking.astro_astro_type_script'];
+
+/** Every inline script's text, whatever its type. */
+function allScripts(/** @type {string} */ html) {
+  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((match) => match[1] ?? '').join('\n');
+}
+
+/**
+ * Why a staging page counts as tracking visitors, or null. The tracker ids
+ * configured in the CMS (from the sync record) are found even where the
+ * hosts are not, such as in a tracking script added by hand.
+ * @param {string} html
+ * @param {{ ga4?: string | null, gtm?: string | null, meta_pixel?: string | null }} tracking
+ */
+function trackerIn(html, tracking) {
+  const host = TRACKER_HOSTS.find((candidate) => html.includes(candidate));
+  if (host) return host;
+  if (TRACKING_MARKERS.some((marker) => html.includes(marker))) return 'the tracking component';
+  for (const id of [tracking.ga4, tracking.gtm]) if (id && html.includes(id)) return id;
+  // Digits alone could appear anywhere in a page; only scripts count.
+  const pixel = tracking.meta_pixel;
+  if (pixel && new RegExp(`\\b${pixel}\\b`).test(allScripts(html))) return `Meta Pixel ${pixel}`;
+  return null;
+}
 /** Stands for every host that is not the production host. */
 const OTHER_HOST = 'https://other-host.invalid/';
 
 /** @param {{ assetsDir?: string, factsDir?: string }} [options] */
 export async function checkSeo({ assetsDir = ASSETS_DIR, factsDir = SYNC_FACTS_DIR } = {}) {
-  const { status, production_url: productionUrl } = await readGlobalsFacts(factsDir);
+  const { status, production_url: productionUrl, tracking = {} } = await readGlobalsFacts(factsDir);
   const staging = status === 'staging';
   const files = await listSiteFiles(assetsDir);
   const pages = files.filter((file) => file.endsWith('.html'));
@@ -64,7 +90,7 @@ export async function checkSeo({ assetsDir = ASSETS_DIR, factsDir = SYNC_FACTS_D
     }
 
     if (staging) {
-      const tracker = TRACKER_HOSTS.find((host) => html.includes(host));
+      const tracker = trackerIn(html, tracking);
       if (tracker) fail(`staging page loads a tracker (${tracker})`);
       if (named('google-site-verification').length > 0) fail('staging page has a verification meta');
     }

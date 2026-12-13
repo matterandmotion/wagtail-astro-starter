@@ -1,5 +1,6 @@
 from wagtail import blocks
 
+from core.validators import validate_web_url
 from pages.blocks import RequiredLinkBlock
 
 SOCIAL_PLATFORMS = [
@@ -36,7 +37,8 @@ class NavItemBlock(RequiredLinkBlock):
 
 class SocialLinkBlock(blocks.StructBlock):
     platform = blocks.ChoiceBlock(choices=SOCIAL_PLATFORMS)
-    url = blocks.URLBlock(label="Profile address")
+    # URLBlock alone also accepts ftp:// addresses, which the website cannot link to.
+    url = blocks.URLBlock(label="Profile address", validators=[validate_web_url])
 
     class Meta:
         icon = "globe"

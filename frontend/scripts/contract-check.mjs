@@ -1,7 +1,9 @@
 // @ts-check
 // `pnpm contract:check`: validates the backend's real responses in
 // ../contract/fixtures/ against the frontend's zod schemas, and checks that
-// the manifest and the entries agree. Skips only when there are no fixtures.
+// the manifest and the entries agree. Each subdirectory is a further set
+// checked the same way (edge-cases/: awkward content the backend accepts).
+// Skips only when there are no fixtures.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,15 +52,28 @@ export function crossCheck(manifest, entries) {
 
 /** @param {{ dir?: string }} [options] */
 export async function checkContractFixtures({ dir = FIXTURES_DIR } = {}) {
-  /** @type {string[]} */
-  let files;
+  /** @type {import('node:fs').Dirent[]} */
+  let entries;
   try {
-    files = (await readdir(dir)).filter((file) => file.endsWith('.json')).sort();
+    entries = await readdir(dir, { withFileTypes: true });
   } catch {
-    files = [];
+    entries = [];
   }
-  if (files.length === 0) return { skipped: true, errors: [], checked: [] };
+  const files = entries.filter((entry) => entry.isFile() && entry.name.endsWith('.json')).map((entry) => entry.name).sort();
+  const sets = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  if (files.length === 0 && sets.length === 0) return { skipped: true, errors: [], checked: [] };
 
+  const result = await checkFixtureSet(dir, files);
+  for (const set of sets) {
+    const nested = await checkContractFixtures({ dir: join(dir, set) });
+    result.errors.push(...nested.errors.map((error) => `${set}/${error}`));
+    result.checked.push(...nested.checked.map((file) => `${set}/${file}`));
+  }
+  return { skipped: false, ...result };
+}
+
+/** Validates one directory's fixtures and cross-checks its manifest and entries. */
+async function checkFixtureSet(/** @type {string} */ dir, /** @type {string[]} */ files) {
   const errors = [];
   /** @type {Record<string, any>} */
   const parsed = {};
@@ -82,7 +97,7 @@ export async function checkContractFixtures({ dir = FIXTURES_DIR } = {}) {
   if (parsed['manifest.json'] && parsed['entries.json']) {
     errors.push(...crossCheck(parsed['manifest.json'], parsed['entries.json']).map((error) => `manifest vs entries: ${error}`));
   }
-  return { skipped: false, errors, checked: files };
+  return { errors, checked: [...files] };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

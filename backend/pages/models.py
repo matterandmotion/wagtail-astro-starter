@@ -1,6 +1,7 @@
 import datetime
 
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import models
 from modelcluster.fields import ParentalKey
 from wagtail.admin.forms import WagtailAdminPageForm
@@ -23,7 +24,7 @@ from wagtail_headless_preview.models import HeadlessMixin
 from wagtail_headless_seo import jsonld
 from wagtail_headless_seo.models import SeoMixin
 
-from core.validators import validate_child_slug, validate_https_url
+from core.validators import validate_child_slug, validate_deliverable_email, validate_https_url
 
 from .blocks import RICH_TEXT_FEATURES, BodyBlock
 
@@ -187,6 +188,14 @@ class StandardPage(BasePage):
 class FormField(AbstractFormField):
     page = ParentalKey("FormPage", on_delete=models.CASCADE, related_name="form_fields")
 
+    def clean(self):
+        super().clean()
+        # The field's name comes from its label; a label like "???" gives no name at all.
+        if self.label and not (self.clean_name or self.get_field_clean_name()):
+            raise ValidationError(
+                {"label": "Use at least one letter or digit: the label also names the field."}
+            )
+
 
 class FormPage(BasePage, AbstractEmailForm):
     """A form rendered by the frontend; the Worker validates, emails and queues submissions.
@@ -209,7 +218,8 @@ class FormPage(BasePage, AbstractEmailForm):
         *Page.content_panels,
         FormSubmissionsPanel(),
         FieldPanel("intro"),
-        InlinePanel("form_fields", label="Form fields"),
+        # A form needs a field to be published; drafts may still have none.
+        InlinePanel("form_fields", label="Form fields", min_num=1),
         FieldPanel("submit_label"),
         FieldPanel("thank_you"),
         MultiFieldPanel(
@@ -234,6 +244,20 @@ class FormPage(BasePage, AbstractEmailForm):
 
     class Meta:
         verbose_name = "form page"
+
+    def clean(self):
+        super().clean()
+        # Wagtail's own validator has already rejected malformed addresses;
+        # this rejects the forms the website's mailer cannot send to.
+        for address in filter(None, (part.strip() for part in self.to_address.split(","))):
+            try:
+                validate_email(address)
+            except ValidationError:
+                continue
+            try:
+                validate_deliverable_email(address)
+            except ValidationError as error:
+                raise ValidationError({"to_address": error}) from error
 
 
 class ArticleIndexPage(BasePage):

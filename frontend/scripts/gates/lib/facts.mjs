@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { SYNC_FACTS_DIR } from '../../lib/paths.mjs';
 
 /**
- * @typedef {{ status: 'staging' | 'live', production_url: string }} GlobalsFacts
+ * @typedef {{ ga4: string | null, gtm: string | null, meta_pixel: string | null }} TrackingFacts
+ * @typedef {{ status: 'staging' | 'live', production_url: string, tracking?: TrackingFacts }} GlobalsFacts
  * @typedef {{ entries: { id: string, hash: string, path: string, type: string }[] }} PagesFacts
  */
 

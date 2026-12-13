@@ -1,0 +1,64 @@
+{
+  "count": 9,
+  "entries": [
+    {
+      "hash": "624ed07a2c3e8d1c836d92656165b9632f2fc9337a251cb4a0266436543bdd88",
+      "id": "page:3",
+      "path": "/",
+      "type": "pages.HomePage"
+    },
+    {
+      "hash": "0f029d17f17bafc1962cccd0b26f23a3dad776cf815a5b969b7660555f31d924",
+      "id": "page:6",
+      "path": "/about/",
+      "type": "pages.StandardPage"
+    },
+    {
+      "hash": "204b99759f67244c68c30cbe422e38a34c8b04c46025f2b806d0c7614bfff132",
+      "id": "page:4",
+      "path": "/contact/",
+      "type": "pages.FormPage"
+    },
+    {
+      "hash": "11897912178db648888bb72564b876387bcf5f8f09475fc10126275cde281dc1",
+      "id": "page:10",
+      "path": "/edge-case-form/",
+      "type": "pages.FormPage"
+    },
+    {
+      "hash": "408d3a805432106301bf15fc4d7ba198c1968f712940302b75159c4df9482d7b",
+      "id": "page:9",
+      "path": "/edge-cases/",
+      "type": "pages.StandardPage"
+    },
+    {
+      "hash": "7a50dc6cb2ae5784329d5d15711d6250d71b837b8b88db9a5e871aaa5ad41c88",
+      "id": "page:5",
+      "path": "/journal/",
+      "type": "pages.ArticleIndexPage"
+    },
+    {
+      "hash": "f11bb4b9cf38396414327eccca82937a19dc57c18be1a638797b4b9ccc11fd1e",
+      "id": "page:8",
+      "path": "/journal/natural-light/",
+      "type": "pages.ArticlePage"
+    },
+    {
+      "hash": "76d8993de8cb16629d49930197c95d58a263d409b0214a1f9927bad203e20b23",
+      "id": "page:7",
+      "path": "/journal/new-studio/",
+      "type": "pages.ArticlePage"
+    },
+    {
+      "hash": "cc1ee19982be41f77dcd42f5271993f93f23ae008d9b74011d23b10a7c482359",
+      "id": "page:11",
+      "path": "/legacy-form/",
+      "type": "pages.FormPage"
+    }
+  ],
+  "full_rebuild_token": "2:0",
+  "generated_at": "2026-12-14T10:00:00Z",
+  "globals_hash": "0baebf07cdb83fb8f2bbf25ee311fbb0814117192bd3a7dc146727c3e94edc92",
+  "redirects_hash": "940e36eb69766a439fa7696aecafd7dea73401facda5d493d3bb5c7704d1283d",
+  "schema_version": 1
+}

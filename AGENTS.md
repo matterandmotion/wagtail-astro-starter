@@ -39,7 +39,7 @@ uv run --with "wagtail>=7.4,<7.5" --with "django>=5.2,<5.3" pytest   # oldest su
 # frontend/
 pnpm install --frozen-lockfile
 pnpm check && pnpm test && pnpm build:mock && pnpm contract:check
-pnpm test:incremental   # after changing the loaders, routes, build wrapper or Astro config
+pnpm test:incremental   # real incremental builds; always after changing the loaders, routes, build wrapper or Astro config
 
 # ops/ (from the repository root)
 shellcheck --external-sources $(git ls-files -- 'ops/*.sh' '.github/*.sh' ops/host/install-site-units)
@@ -49,9 +49,10 @@ bash ops/tests/run.sh
 bash .github/scripts/check-hygiene.sh
 ```
 
-Not in CI, because it takes minutes: `node e2e/run.mjs` from the repository
-root (Node 24, pnpm, uv). Run it after changing snapshots, invalidation, the
-loaders or the build wrapper, and before every release.
+End to end (CI runs it once the backend and frontend jobs pass):
+`node e2e/run.mjs` from the repository root (Node 24, pnpm, uv; about a
+minute). Run it after changing snapshots, invalidation, redirects, the
+loaders or the build wrapper.
 
 ## Invariants
 

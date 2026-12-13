@@ -25,7 +25,9 @@ const schemaFingerprint = createHash('sha256')
 
 /**
  * Records what was synced in cacheDir for the post-build gates, which must
- * not infer the site status or the content from the output they check.
+ * not infer the site status or the content from the output they check. Each
+ * loader writes its record last, so the build wrapper also reads it as "this
+ * loader's sync completed" (scripts/build.mjs).
  */
 async function writeSyncFacts(config: LoaderContext['config'], name: string, facts: unknown): Promise<void> {
   const dir = new URL('cms-sync/', config.cacheDir);
@@ -58,11 +60,12 @@ export function pagesLoader(): Loader {
         `pages: ${result.fetched} fetched, ${result.unchanged} unchanged, ${result.deleted} deleted ` +
           `(${result.manifest.count} live)${note}`,
       );
-      await writeSyncFacts(config, 'pages', { entries: result.manifest.entries });
       // From the whole store, which holds every live page after any sync, full or incremental.
       const registry = buildFormRegistry(store.values().map((entry) => entry.data as Entry));
       await writeGenerated(config, 'forms.json', serializeFormRegistry(registry));
       logger.info(`forms: ${Object.keys(registry).length} in the Worker's form registry`);
+      // Last: the build wrapper reads the facts as "this loader's sync completed".
+      await writeSyncFacts(config, 'pages', { entries: result.manifest.entries });
     },
   };
 }
@@ -81,8 +84,13 @@ export function globalsLoader(): Loader {
             'keep only one of them unless that is intended.',
         );
       }
-      await writeSyncFacts(config, 'globals', { status: site.status, production_url: site.production_url });
       await writeGenerated(config, 'site.json', `${JSON.stringify({ indexable_host: indexableHost(globals) })}\n`);
+      await writeSyncFacts(config, 'globals', {
+        status: site.status,
+        production_url: site.production_url,
+        // check:seo fails a staging page that contains any of these.
+        tracking: { ga4: tracking.ga4, gtm: tracking.gtm, meta_pixel: tracking.meta_pixel },
+      });
     },
   };
 }
@@ -90,10 +98,11 @@ export function globalsLoader(): Loader {
 export function redirectsLoader(): Loader {
   return {
     name: 'cms-redirects',
-    async load({ store, logger }) {
+    async load({ store, logger, config }) {
       const redirects = await clientFor(logger).redirects();
       storeSingle(store, REDIRECTS_ID, redirects);
       logger.info(`redirects: ${redirects.items.length} (hash ${redirects.hash.slice(0, 12)})`);
+      await writeSyncFacts(config, 'redirects', { items: redirects.items.length });
     },
   };
 }

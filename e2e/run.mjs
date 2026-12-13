@@ -17,7 +17,8 @@
 // scenarios run `manage.py tick` after each change, as the worker and the
 // tick timer do in production, because Wagtail updates its reference index
 // (what uses an image or a snippet) in a background task, and the deploy
-// hook is called from one. The hook is a local stand-in (lib/hook.mjs).
+// hook is called from one. The hook and the build status API are a local
+// stand-in (lib/hook.mjs).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +60,7 @@ const sameSet = (/** @type {Iterable<string>} */ actual, /** @type {Iterable<str
 };
 const file = (/** @type {string} */ path) => `${path}index.html`;
 const allGatesPassed = (/** @type {BuildResult} */ build) =>
-  ['check:links', 'check:assets', 'check:seo', 'check:bundle'].every((gate) => build.gates[gate] === true);
+  ['check:links', 'check:redirects', 'check:assets', 'check:seo', 'check:bundle'].every((gate) => build.gates[gate] === true);
 
 const workDir = await mkdtemp(join(tmpdir(), 'wagtail-astro-e2e-'));
 onCleanup(async () => {
@@ -70,11 +71,20 @@ onCleanup(async () => {
 try {
   const hook = await startDeployHook();
   onCleanup(() => hook.close());
-  const backend = await createBackend({ workDir, env: { CLOUDFLARE_DEPLOY_HOOK_URL: hook.url } });
+  // Build tracking is a go-live requirement; its credentials only reach the stand-in.
+  const backend = await createBackend({
+    workDir,
+    env: {
+      CLOUDFLARE_DEPLOY_HOOK_URL: hook.url,
+      CLOUDFLARE_ACCOUNT_ID: 'e2e-account',
+      CLOUDFLARE_API_TOKEN: 'e2e-api-token',
+      E2E_CLOUDFLARE_API_URL: hook.apiUrl,
+    },
+  });
   onCleanup(() => backend.stop());
 
   console.log(`Work directory: ${workDir}`);
-  console.log('Setting up the backend (migrate, seed_demo, tick) and the frontend copy (pnpm install)…');
+  console.log('Setting up the backend (migrate, seed_demo) and the frontend copy (pnpm install)…');
   const [frontend] = await Promise.all([prepareFrontend(workDir), setUpBackend(backend)]);
   await backend.start();
   console.log(`Backend at ${backend.url}`);
@@ -259,6 +269,25 @@ try {
     s.check('_redirects gains the redirect', !before.includes('/team/ /about/ 301') && after.includes('/team/ /about/ 301'), after);
     s.check('no entry fetched, no page rendered', result.fetchedIds.length === 0 && result.rendered.length === 0, { fetched: result.fetchedIds, rendered: result.rendered });
   }
+  {
+    // Cloudflare applies _redirects before serving a file; Wagtail redirects
+    // only when no page answers. The page must win here too.
+    const s = scenario('10b', 'Add a redirect from a live page (/about/ → /journal/)');
+    await backend.cms(['redirect', '/about', '/journal/']);
+    const result = await build();
+    s.build(result);
+    const redirects = (await frontend.read('_redirects')) ?? '';
+    const { skipped } = await backend.cms(['skipped-redirects']);
+    s.check('exit code 0', result.code === 0, result.failure);
+    s.check('the redirect is left out of _redirects', !/^\/about\/ /m.test(redirects), redirects);
+    s.check('the page is still built', (await frontend.read(file('/about/'))) !== null);
+    s.check('check:redirects passed', result.gates['check:redirects'] === true, result.gates);
+    s.check(
+      'the admin lists it with the reason',
+      skipped.some((/** @type {{ old_path: string, reason: string }} */ row) => row.old_path === '/about' && row.reason.includes('a page always wins')),
+      skipped,
+    );
+  }
 
   // ---- 11 ---------------------------------------------------------------------
   {
@@ -283,6 +312,16 @@ try {
     const before = hookCalls();
     const live = await backend.cms(['go-live']);
     s.check('going live requests an immediate build (1 deploy hook call)', hookCalls() - before === 1, hookCalls() - before);
+    const digest = await frontend.outputDigest();
+    const refused = await build();
+    s.build(refused);
+    s.check(
+      'a live site with a form and no FORMS_ALERT_EMAIL fails the build, before Astro runs',
+      refused.code !== 0 && /FORMS_ALERT_EMAIL in cloudflare\.config\.ts is empty/.test(refused.failure ?? '') && refused.mode === null,
+      refused.failure,
+    );
+    s.check('previous output intact', (await frontend.outputDigest()) === digest);
+    await frontend.setFormsAlertEmail('alerts@example.com');
     const result = await build();
     s.build(result);
     const robots = (await frontend.read('robots.txt')) ?? '';

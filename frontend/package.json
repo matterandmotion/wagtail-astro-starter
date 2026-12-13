@@ -16,6 +16,7 @@
     "test:incremental": "node scripts/prove-incremental.mjs",
     "contract:check": "node scripts/contract-check.mjs",
     "check:links": "node scripts/gates/check-links.mjs",
+    "check:redirects": "node scripts/gates/check-redirects.mjs",
     "check:assets": "node scripts/gates/check-assets.mjs",
     "check:seo": "node scripts/gates/check-seo.mjs",
     "check:bundle": "node scripts/gates/check-bundle.mjs",
