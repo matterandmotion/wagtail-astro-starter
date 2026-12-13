@@ -6,7 +6,8 @@ frontend's zod schemas (`frontend/src/lib/cms/schemas.ts`) are the source of
 truth for validation. CI checks both against each other:
 
 - backend tests write real responses to `contract/fixtures/*.json`
-  (`uv run python manage.py export_contract_fixtures`);
+  (`uv run python manage.py export_contract_fixtures`), plus an
+  `edge-cases/` set seeded with every odd value the admin accepts;
 - the frontend validates every fixture with its zod schemas
   (`pnpm contract:check`).
 
@@ -206,8 +207,15 @@ reason).
 }
 ```
 
-The frontend writes these to `_redirects` on every build. More than 2,000
-items fails the build (Cloudflare's static redirect limit).
+`from` is a percent-encoded site path; `to` is a site path or an external
+http(s) URL. Cloudflare applies `_redirects` even when a page exists at the
+source, so the backend applies Wagtail's "the page wins" rule itself and
+leaves out (listing them for editors in the admin): redirects whose source is
+a live page path, self-loops, sources with a query string, targets that are
+not live pages or not web addresses. The frontend writes the items to
+`_redirects` on every build and its `check:redirects` gate fails if a source
+would hide a built page or loop. More than 2,000 items fails the build
+(Cloudflare's static redirect limit).
 
 ### `GET preview?content_type=pages.standardpage&token=…`
 
@@ -249,12 +257,16 @@ Responses:
 
 | Status | Body / error code | Consumer action |
 | --- | --- | --- |
-| `201` | `{"submission_id": "…", "status": "stored"}` | ack |
+| `201` | `{"submission_id": "…", "status": "stored", "review": null}` | ack |
+| `201` | same, with `"review"`: `"invalid_data"`, `"form_not_live"` or `"form_missing"` — stored with the raw data and flagged for editors to review | ack |
 | `200` | `{"submission_id": "…", "status": "duplicate"}` (idempotent on `submission_id`) | ack |
-| `400` | `invalid_payload`, `invalid_data` (with `fields`), `too_large` | ack, log as permanent failure |
+| `400` | `invalid_payload`, `too_large` (malformed delivery) | send to the dead-letter queue (archived + alert) |
 | `401` | `bad_signature` (bad signature or stale timestamp) | retry (clock skew or secret rotation) |
-| `404` | `form_not_found` (no such live form page) | ack, log as permanent failure |
+| `404` | (not returned by the current backend) | send to the dead-letter queue |
 | any other status, timeout, network error | — | retry |
+
+A correctly signed, well-formed submission is always stored, even if the
+form changed or was unpublished after the visitor submitted it.
 
 `data` holds every field of the form: `""` when empty, `false` for an
 unchecked checkbox, `[]` for an empty multi-value field. JSON values map to
@@ -360,9 +372,14 @@ and never wider than `width`.
 ```
 
 `href` is a site path for internal pages and documents (documents are
-`/media/documents/…`), or an absolute `https:`, `mailto:` or `tel:` URL.
-External links always carry a label. A link to a page that is not live is
-emitted as `null`, never as a broken link.
+`/media/documents/…`), or an absolute `https:`, `http:`, `mailto:` or `tel:`
+URL. The backend normalises what editors type (spaces and non-ASCII
+percent-encoded, IDNA host names and mailto domains, no whitespace in `tel:`)
+and validates with the same rules as the frontend, so an accepted value never
+fails a build. External links always carry a label. A link to a page that is
+not live, or a stored link that is no longer valid, is emitted as `null` (or
+left out of a list), never as a broken link. Social links (`footer.social`)
+are http(s) only.
 
 ### RichText
 
@@ -434,6 +451,10 @@ The frontend fails the build on a block type it has no component for.
 ```
 
 - `form.id` is the page pk; the browser posts to `/api/forms/{id}/`.
+- `fields` has at least one field for any form page published with the
+  current backend; an empty list (older data) means no form is rendered.
+- `notification.to` addresses match the HTML5 email pattern with ASCII
+  (IDNA) domains; unusable stored addresses are left out.
 - `type` is one of Wagtail's form builder types: `singleline`, `multiline`,
   `email`, `number`, `url`, `checkbox`, `checkboxes`, `dropdown`,
   `multiselect`, `radio`, `date`, `datetime`, `hidden`.
