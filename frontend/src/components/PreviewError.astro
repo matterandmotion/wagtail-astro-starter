@@ -1,0 +1,30 @@
+---
+// Shown in Wagtail's preview panel when a preview cannot be rendered. It
+// stands alone: the site's globals may be what failed to load.
+import '../styles/global.css';
+
+interface Props {
+  status: number;
+  title: string;
+  message: string;
+}
+
+const { status, title, message } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+  </head>
+  <body class="flex min-h-screen items-center justify-center bg-gray-50 p-6 font-sans text-gray-900 antialiased">
+    <main class="max-w-lg rounded-lg bg-white p-8 shadow">
+      <p class="text-sm font-semibold text-amber-700">Preview · HTTP {status}</p>
+      <h1 class="mt-2 text-2xl font-bold tracking-tight">{title}</h1>
+      <p class="mt-4 text-gray-700">{message}</p>
+    </main>
+  </body>
+</html>

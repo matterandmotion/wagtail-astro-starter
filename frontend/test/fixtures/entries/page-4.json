@@ -1,0 +1,101 @@
+{
+  "id": "page:4",
+  "type": "pages.StandardPage",
+  "path": "/about/",
+  "locale": "en",
+  "title": "About us",
+  "slug": "about",
+  "first_published_at": "2026-12-01T09:00:00Z",
+  "last_published_at": "2026-12-10T12:30:00Z",
+  "breadcrumbs": [
+    {
+      "title": "Home",
+      "path": "/"
+    },
+    {
+      "title": "About us",
+      "path": "/about/"
+    }
+  ],
+  "seo": {
+    "title": "About us | Example Co",
+    "description": "Who we are and how we work.",
+    "canonical": "https://www.example.com/about/",
+    "robots": {
+      "index": true,
+      "follow": true
+    },
+    "og": {
+      "type": "website",
+      "title": "About us",
+      "description": "Who we are and how we work.",
+      "image": null
+    },
+    "jsonld": [
+      {
+        "@type": "WebPage",
+        "@id": "https://www.example.com/about/#webpage",
+        "url": "https://www.example.com/about/",
+        "name": "About us",
+        "isPartOf": {
+          "@id": "https://www.example.com/#website"
+        },
+        "breadcrumb": {
+          "@id": "https://www.example.com/about/#breadcrumb"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://www.example.com/about/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://www.example.com/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "About us",
+            "item": "https://www.example.com/about/"
+          }
+        ]
+      }
+    ],
+    "sitemap": {
+      "include": true,
+      "lastmod": "2026-12-10T12:30:00Z",
+      "images": []
+    },
+    "llms": {
+      "include": true
+    }
+  },
+  "data": {
+    "intro": "A small studio with a long view.",
+    "body": [
+      {
+        "type": "paragraph",
+        "id": "a1",
+        "value": {
+          "content": [
+            {
+              "kind": "html",
+              "html": "<p>Founded in 2010. <a href=\"https://partner.example.org/\">Our partner</a>.</p>"
+            }
+          ]
+        }
+      },
+      {
+        "type": "call_to_action",
+        "id": "a2",
+        "value": {
+          "heading": "Old page",
+          "text": "",
+          "link": null
+        }
+      }
+    ]
+  }
+}

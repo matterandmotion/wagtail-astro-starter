@@ -1,0 +1,39 @@
+---
+// StreamField renderer: one component per block type. The record type makes
+// a missing component a type error; the runtime check fails the build if the
+// content ever holds a type that has no component.
+import type { AstroComponentFactory } from 'astro/runtime/server/index.js';
+import type { Block, BlockType } from '../lib/cms/schemas';
+import CallToAction from './blocks/CallToAction.astro';
+import Gallery from './blocks/Gallery.astro';
+import Heading from './blocks/Heading.astro';
+import ImageBlock from './blocks/ImageBlock.astro';
+import Paragraph from './blocks/Paragraph.astro';
+import Quote from './blocks/Quote.astro';
+
+interface Props {
+  blocks: Block[];
+}
+
+const components: Record<BlockType, AstroComponentFactory> = {
+  heading: Heading,
+  paragraph: Paragraph,
+  image: ImageBlock,
+  quote: Quote,
+  call_to_action: CallToAction,
+  gallery: Gallery,
+};
+
+const { blocks } = Astro.props;
+const rendered = blocks.map((block) => {
+  const Component = (components as Partial<Record<string, AstroComponentFactory>>)[block.type];
+  if (!Component) {
+    throw new Error(`No component for block type "${block.type}". Add one to src/components/Blocks.astro.`);
+  }
+  return { block, Component };
+});
+---
+
+<div class="space-y-8">
+  {rendered.map(({ block, Component }) => <Component block={block} />)}
+</div>

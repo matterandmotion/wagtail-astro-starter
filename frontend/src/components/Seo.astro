@@ -1,0 +1,56 @@
+---
+// Head metadata. Page SEO arrives resolved by the backend; this renders it
+// as given and applies the staging rules (noindex, no verification metas).
+import type { Globals, PageSeo } from '../lib/cms/schemas';
+import { ogImage } from '../lib/images';
+import { isStaging, jsonLdGraph, robotsContent, serializeJsonLd, STAGING_ROBOTS, verificationMetas } from '../lib/seo';
+import { imageSettings } from '../lib/page-context';
+
+interface Props {
+  globals: Globals;
+  /** The page's SEO, or null for pages outside the CMS (404). */
+  seo: PageSeo | null;
+  fallbackTitle?: string;
+  fallbackDescription?: string;
+  /** A CMS preview: never indexed, whatever the page settings. */
+  preview?: boolean;
+}
+
+const { globals, seo, fallbackTitle = globals.seo.site_name, fallbackDescription = '', preview = false } = Astro.props;
+const title = seo?.title ?? fallbackTitle;
+const description = seo?.description ?? fallbackDescription;
+const robots = preview
+  ? STAGING_ROBOTS
+  : seo
+    ? robotsContent(globals, seo.robots)
+    : isStaging(globals)
+      ? STAGING_ROBOTS
+      : 'noindex';
+const imageSource = seo ? seo.og.image : globals.seo.default_og_image;
+const image = imageSource && ogImage(imageSource, globals.site.production_url, imageSettings(globals));
+const graph = seo && jsonLdGraph(globals.seo.jsonld, seo.jsonld);
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+{seo && <link rel="canonical" href={seo.canonical} />}
+<meta name="robots" content={robots} />
+<meta property="og:site_name" content={globals.seo.site_name} />
+<meta property="og:type" content={seo?.og.type ?? 'website'} />
+<meta property="og:title" content={seo?.og.title ?? title} />
+<meta property="og:description" content={seo?.og.description ?? description} />
+{seo && <meta property="og:url" content={seo.canonical} />}
+{
+  image && (
+    <>
+      <meta property="og:image" content={image.url} />
+      <meta property="og:image:width" content={String(image.width)} />
+      <meta property="og:image:height" content={String(image.height)} />
+      {imageSource.alt && <meta property="og:image:alt" content={imageSource.alt} />}
+    </>
+  )
+}
+<meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+{globals.seo.twitter_site && <meta name="twitter:site" content={globals.seo.twitter_site} />}
+{!preview && verificationMetas(globals).map((meta) => <meta name={meta.name} content={meta.content} />)}
+{graph && <script is:inline type="application/ld+json" set:html={serializeJsonLd(graph)} />}

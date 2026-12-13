@@ -1,0 +1,21 @@
+---
+// Analytics for live sites only (Base renders this only when trackingSetup()
+// allows it). Trackers load after the page has loaded and the browser is
+// idle, so they never block rendering; with consent enabled, Google Consent
+// Mode v2 starts denied and the Meta Pixel waits for consent.
+import { serializeJsonLd, type TrackingSetup } from '../lib/seo';
+
+interface Props {
+  setup: TrackingSetup;
+}
+
+const { setup } = Astro.props;
+const config = { ga4: setup.ga4, gtm: setup.gtm, metaPixel: setup.metaPixel, consent: setup.consent.enabled };
+---
+
+<script is:inline type="application/json" id="tracking-config" set:html={serializeJsonLd(config)} />
+<script>
+  import { initTracking } from '../scripts/tracking';
+
+  initTracking();
+</script>

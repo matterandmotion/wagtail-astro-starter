@@ -1,0 +1,32 @@
+---
+// One template per Wagtail page type, shared by the static pages
+// (src/pages/[...path].astro) and the Worker's preview route, so a preview
+// renders exactly like the published page.
+import type { AstroComponentFactory } from 'astro/runtime/server/index.js';
+import type { Entry, PageType } from '../lib/cms/schemas';
+import ArticleIndexPage from './ArticleIndexPage.astro';
+import ArticlePage from './ArticlePage.astro';
+import FormPage from './FormPage.astro';
+import HomePage from './HomePage.astro';
+import StandardPage from './StandardPage.astro';
+
+interface Props {
+  page: Entry;
+}
+
+const templates: Record<PageType, AstroComponentFactory> = {
+  'pages.HomePage': HomePage,
+  'pages.StandardPage': StandardPage,
+  'pages.FormPage': FormPage,
+  'pages.ArticleIndexPage': ArticleIndexPage,
+  'pages.ArticlePage': ArticlePage,
+};
+
+const { page } = Astro.props;
+const Template = (templates as Partial<Record<string, AstroComponentFactory>>)[page.type];
+if (!Template) {
+  throw new Error(`No template for page type "${page.type}" (${page.path}). Add one to src/templates/PageTemplate.astro.`);
+}
+---
+
+<Template page={page} />

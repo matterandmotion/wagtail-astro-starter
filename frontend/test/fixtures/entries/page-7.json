@@ -1,0 +1,230 @@
+{
+  "id": "page:7",
+  "type": "pages.FormPage",
+  "path": "/contact/",
+  "locale": "en",
+  "title": "Contact",
+  "slug": "contact",
+  "first_published_at": "2026-12-01T09:00:00Z",
+  "last_published_at": "2026-12-10T12:30:00Z",
+  "breadcrumbs": [
+    {
+      "title": "Home",
+      "path": "/"
+    },
+    {
+      "title": "Contact",
+      "path": "/contact/"
+    }
+  ],
+  "seo": {
+    "title": "Contact | Example Co",
+    "description": "Get in touch with the studio.",
+    "canonical": "https://www.example.com/contact/",
+    "robots": {
+      "index": true,
+      "follow": true
+    },
+    "og": {
+      "type": "website",
+      "title": "Contact",
+      "description": "Get in touch with the studio.",
+      "image": null
+    },
+    "jsonld": [
+      {
+        "@type": "WebPage",
+        "@id": "https://www.example.com/contact/#webpage",
+        "url": "https://www.example.com/contact/",
+        "name": "Contact",
+        "isPartOf": {
+          "@id": "https://www.example.com/#website"
+        },
+        "breadcrumb": {
+          "@id": "https://www.example.com/contact/#breadcrumb"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://www.example.com/contact/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://www.example.com/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Contact",
+            "item": "https://www.example.com/contact/"
+          }
+        ]
+      }
+    ],
+    "sitemap": {
+      "include": true,
+      "lastmod": "2026-12-10T12:30:00Z",
+      "images": []
+    },
+    "llms": {
+      "include": true
+    }
+  },
+  "data": {
+    "intro": [
+      {
+        "kind": "html",
+        "html": "<p>Write to us and we will answer within two days.</p>"
+      }
+    ],
+    "thank_you": [
+      {
+        "kind": "html",
+        "html": "<p>Thank you, we will be in touch.</p>"
+      }
+    ],
+    "form": {
+      "id": 7,
+      "submit_label": "Send",
+      "fields": [
+        {
+          "name": "your_name",
+          "label": "Your name",
+          "type": "singleline",
+          "required": true,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "type": "email",
+          "required": true,
+          "help_text": "We never share it.",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "type": "number",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "website",
+          "label": "Website",
+          "type": "url",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "topic",
+          "label": "Topic",
+          "type": "dropdown",
+          "required": false,
+          "help_text": "",
+          "choices": [
+            "Projects",
+            "Careers"
+          ],
+          "default": ""
+        },
+        {
+          "name": "services",
+          "label": "Services",
+          "type": "checkboxes",
+          "required": false,
+          "help_text": "",
+          "choices": [
+            "Interiors",
+            "Furniture"
+          ],
+          "default": "Interiors"
+        },
+        {
+          "name": "rooms",
+          "label": "Rooms",
+          "type": "multiselect",
+          "required": false,
+          "help_text": "",
+          "choices": [
+            "Kitchen",
+            "Living room"
+          ],
+          "default": ""
+        },
+        {
+          "name": "budget",
+          "label": "Budget",
+          "type": "radio",
+          "required": true,
+          "help_text": "",
+          "choices": [
+            "Small",
+            "Large"
+          ],
+          "default": ""
+        },
+        {
+          "name": "start",
+          "label": "Start date",
+          "type": "date",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "call_at",
+          "label": "Call me at",
+          "type": "datetime",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "message",
+          "label": "Message",
+          "type": "multiline",
+          "required": true,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "newsletter",
+          "label": "Send me the newsletter",
+          "type": "checkbox",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": ""
+        },
+        {
+          "name": "source",
+          "label": "Source",
+          "type": "hidden",
+          "required": false,
+          "help_text": "",
+          "choices": [],
+          "default": "website"
+        }
+      ],
+      "notification": {
+        "to": [
+          "hello@example.com"
+        ],
+        "subject": "New enquiry from the website"
+      }
+    }
+  }
+}

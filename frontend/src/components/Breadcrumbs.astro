@@ -1,0 +1,29 @@
+---
+import type { Entry } from '../lib/cms/schemas';
+
+interface Props {
+  items: Entry['breadcrumbs'];
+}
+
+const { items } = Astro.props;
+---
+
+{
+  items.length > 1 && (
+    <nav aria-label="Breadcrumb" class="mx-auto max-w-5xl px-4 pt-6 text-sm text-gray-600">
+      <ol class="flex flex-wrap gap-2">
+        {items.map((item, index) =>
+          index === items.length - 1 ? (
+            <li aria-current="page">{item.title}</li>
+          ) : (
+            <li class="after:ml-2 after:content-['/']">
+              <a href={item.path} class="underline-offset-2 hover:underline">
+                {item.title}
+              </a>
+            </li>
+          ),
+        )}
+      </ol>
+    </nav>
+  )
+}

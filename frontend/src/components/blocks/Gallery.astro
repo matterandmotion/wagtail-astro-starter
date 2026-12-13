@@ -1,0 +1,28 @@
+---
+import type { BlockOf } from '../../lib/cms/schemas';
+import CmsImage from '../CmsImage.astro';
+
+interface Props {
+  block: BlockOf<'gallery'>;
+}
+
+const { images } = Astro.props.block.value;
+---
+
+<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  {
+    images.map(({ image, caption }) => (
+      <li>
+        <figure>
+          <CmsImage
+            image={image}
+            aspectRatio="4/3"
+            sizes="(min-width: 64rem) 20rem, (min-width: 40rem) 50vw, calc(100vw - 2rem)"
+            class="aspect-4/3 w-full"
+          />
+          {caption && <figcaption class="mt-2 text-sm text-gray-600">{caption}</figcaption>}
+        </figure>
+      </li>
+    ))
+  }
+</ul>

@@ -1,0 +1,119 @@
+---
+// One Wagtail form builder field. Required groups of checkboxes are enforced
+// by the form endpoint, since HTML cannot require "at least one" natively.
+import type { FormField } from '../../lib/cms/schemas';
+
+interface Props {
+  field: FormField;
+}
+
+const { field } = Astro.props;
+const id = `field-${field.name}`;
+const helpId = field.help_text ? `${id}-help` : undefined;
+const control = 'block w-full rounded border border-gray-300 px-3 py-2';
+const inputTypes = {
+  singleline: 'text',
+  email: 'email',
+  number: 'number',
+  url: 'url',
+  date: 'date',
+  datetime: 'datetime-local',
+} as const;
+// Wagtail stores multi-value defaults as comma-separated text.
+const defaults = new Set(field.default.split(',').map((value) => value.trim()).filter(Boolean));
+const checkedByDefault = ['on', 'true', 'yes', '1'].includes(field.default.trim().toLowerCase());
+const inputType = field.type in inputTypes ? inputTypes[field.type as keyof typeof inputTypes] : undefined;
+---
+
+{
+  field.type === 'hidden' ? (
+    <input type="hidden" name={field.name} value={field.default} />
+  ) : field.type === 'checkboxes' || field.type === 'radio' ? (
+    <fieldset aria-describedby={helpId}>
+      <legend class="font-medium">
+        {field.label}
+        {field.required && <span aria-hidden="true"> *</span>}
+      </legend>
+      <div class="mt-2 space-y-1">
+        {field.choices.map((choice, index) => (
+          <label class="flex items-center gap-2">
+            <input
+              type={field.type === 'radio' ? 'radio' : 'checkbox'}
+              id={`${id}-${index}`}
+              name={field.name}
+              value={choice}
+              checked={defaults.has(choice)}
+              required={field.type === 'radio' && field.required}
+            />
+            {choice}
+          </label>
+        ))}
+      </div>
+      {helpId && <p id={helpId} class="mt-1 text-sm text-gray-600">{field.help_text}</p>}
+    </fieldset>
+  ) : field.type === 'checkbox' ? (
+    <div>
+      <label class="flex items-center gap-2">
+        <input
+          type="checkbox"
+          id={id}
+          name={field.name}
+          checked={checkedByDefault}
+          required={field.required}
+          aria-describedby={helpId}
+        />
+        {field.label}
+        {field.required && <span aria-hidden="true"> *</span>}
+      </label>
+      {helpId && <p id={helpId} class="mt-1 text-sm text-gray-600">{field.help_text}</p>}
+    </div>
+  ) : (
+    <div>
+      <label for={id} class="font-medium">
+        {field.label}
+        {field.required && <span aria-hidden="true"> *</span>}
+      </label>
+      <div class="mt-1">
+        {field.type === 'multiline' ? (
+          <textarea
+            id={id}
+            name={field.name}
+            rows={6}
+            required={field.required}
+            aria-describedby={helpId}
+            class={control}
+            set:text={field.default}
+          />
+        ) : field.type === 'dropdown' || field.type === 'multiselect' ? (
+          <select
+            id={id}
+            name={field.name}
+            multiple={field.type === 'multiselect' || undefined}
+            required={field.required}
+            aria-describedby={helpId}
+            class={control}
+          >
+            {field.type === 'dropdown' && <option value="">Choose…</option>}
+            {field.choices.map((choice) => (
+              <option value={choice} selected={defaults.has(choice)}>
+                {choice}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type={inputType}
+            id={id}
+            name={field.name}
+            value={field.default || undefined}
+            required={field.required}
+            aria-describedby={helpId}
+            autocomplete={field.type === 'email' ? 'email' : undefined}
+            class={control}
+          />
+        )}
+      </div>
+      {helpId && <p id={helpId} class="mt-1 text-sm text-gray-600">{field.help_text}</p>}
+    </div>
+  )
+}

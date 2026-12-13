@@ -1,0 +1,187 @@
+# Frontend: Astro on Cloudflare Workers
+
+A static Astro site built from the Wagtail headless API (`../contract/README.md`),
+plus a small Worker for what cannot be static:
+
+| Path | What | Code |
+| --- | --- | --- |
+| every page | prerendered HTML, served by Workers static assets | `src/pages/[...path].astro` |
+| `/media/*` | Wagtail uploads from the site's private R2 bucket | `src/lib/media.ts` |
+| `/api/preview/` | Wagtail previews, rendered per request | `src/pages/api/preview.astro`, `src/lib/preview.ts` |
+| `/api/forms/{id}/` | form submissions (Turnstile, validation, email, queue) | `src/pages/api/forms/[id].ts`, `src/lib/forms/` |
+| queue consumers | deliver submissions to Wagtail; alert on dead letters | `src/lib/forms/consumer.ts` |
+
+`src/worker.ts` is the Worker's entrypoint: it answers `/media/*` itself and
+hands everything else to Astro, and it runs the queue consumers. Static files
+never reach the Worker.
+
+## Local development
+
+Node 24 and pnpm (versions in `package.json`).
+
+```sh
+pnpm install
+cp .env.example .env            # build settings: CMS_URL, CMS_BUILD_TOKEN, ...
+cp .dev.vars.example .dev.vars  # Worker secrets for local runs
+```
+
+Without a backend, run the mock CMS (`pnpm mock-cms`, port 4399), set
+`CMS_URL=http://127.0.0.1:4399` and `CMS_BUILD_TOKEN=mock-token` in `.env`,
+and use the mock values noted in `.dev.vars.example`. The mock serves the
+fixtures in `test/fixtures/`, previews for the token `preview-{page pk}`
+(e.g. `/api/preview/?content_type=pages.standardpage&token=preview-4`) and
+checks form deliveries like the backend.
+
+- `pnpm dev`: Astro dev server. `/media/*` is proxied to Django at `CMS_URL`
+  (its local file storage), so set `IMAGE_TRANSFORMS=off` in `.env`: there is
+  no `/cdn-cgi/image/` locally.
+- `pnpm build && pnpm preview`: the built Worker in workerd, with local
+  simulations of R2, the queues and the email binding (nothing is sent).
+  `/media/*` reads the local R2 bucket; put a file there with
+  `npx cf r2 objects put media/original_images/photo.jpg --bucket-name <site>-media --file photo.jpg --content-type image/jpeg --local`.
+- `pnpm build:mock`: the full build with every gate, against the mock CMS.
+
+The build logs `Missing required secrets for Worker "prerender"` when the
+Worker secrets are not in the build environment. It is harmless: prerendering
+runs no code that uses them.
+
+## Checks
+
+| Command | What |
+| --- | --- |
+| `pnpm check` | `astro check` and `tsc` (types include the Worker's `Env`, generated from `cloudflare.config.ts` into `.cloudflare/types/`) |
+| `pnpm test` | unit and integration tests (vitest) |
+| `pnpm build:mock` | build plus the gates: links, assets, SEO/indexing, Worker bundle |
+| `pnpm test:incremental` | proves incremental builds end to end |
+| `pnpm contract:check` | validates `../contract/fixtures/` against the schemas |
+
+## Configuration
+
+Per-site values are at the top of `cloudflare.config.ts` (`SITE`,
+`FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`); the rest derives from them.
+
+**Build variables** (`.env` locally, Workers Builds variables in production):
+
+| Variable | |
+| --- | --- |
+| `CMS_URL` | backend origin; also bound into the Worker as `CMS_URL`. Use the origin of the Wagtail admin: previews may be framed only by it |
+| `CMS_BUILD_TOKEN` | the backend's `HEADLESS_BUILD_TOKEN` (secret) |
+| `SITE_URL` | optional, Astro's `site` |
+| `IMAGE_TRANSFORMS` | `on` (default) or `off` |
+| `PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key for form pages |
+| `CMS_TIMEOUT_MS`, `ASTRO_INCREMENTAL` | optional, see `.env.example` |
+
+**Worker bindings** (declared in `cloudflare.config.ts`):
+
+| Binding | Kind | |
+| --- | --- | --- |
+| `MEDIA` | R2 bucket `<site>-media` | Wagtail's media storage |
+| `FORMS_QUEUE` | queue `<site>-forms` | submissions waiting for delivery to Wagtail |
+| `EMAIL` | send email | Cloudflare Email Service, sender `FORMS_FROM_EMAIL` only |
+| `CMS_URL` | text | from the build environment |
+| `FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`, `FORMS_DEAD_LETTER_QUEUE` | text | from the per-site block |
+| `CMS_PREVIEW_TOKEN` | secret | the backend's `HEADLESS_BUILD_TOKEN` |
+| `TURNSTILE_SECRET_KEY` | secret | Turnstile secret key |
+| `FORMS_SIGNING_SECRET` | secret | the backend's `FORMS_SIGNING_SECRET` |
+
+The Worker consumes `<site>-forms` (dead letter queue `<site>-forms-dlq`) and
+`<site>-forms-dlq`.
+
+## Runtime behaviour
+
+### Media
+
+`GET`/`HEAD /media/{key}` reads R2 key `media/{key}` (405 for other methods,
+404 for missing objects and for keys that cannot be stored files: empty, `..`,
+encoded slashes). Responses carry the object's `Content-Type`, `ETag`,
+`Last-Modified`, `Content-Length`, `Accept-Ranges`,
+`Cache-Control: public, max-age=31536000, immutable`, `nosniff` and a
+`Content-Security-Policy` that lets no file run scripts; documents other than PDFs get
+`Content-Disposition: attachment`, as Wagtail serves them. `If-None-Match` and
+`If-Modified-Since` give 304, a single `Range` gives 206 (416 when outside the
+file). Files up to 16 MiB are kept in the edge cache (Cache API) to save R2
+reads. On hosts other than the production host of a live site, media is
+`X-Robots-Tag: noindex`. An R2 failure is a 503 that is not cached.
+
+### Previews
+
+Wagtail's preview panel loads `/api/preview/?content_type=…&token=…`. The
+Worker fetches the draft and the globals with `CMS_PREVIEW_TOKEN`, validates
+them with the build's schemas and renders the page with the same templates,
+with a "Preview" badge, no trackers and forms disabled. Responses are
+`no-store`, `noindex` and may be framed only by `CMS_URL`'s origin. Failures
+show a short page: 400 incomplete link, 404 expired or unknown preview, 502
+backend misconfigured (wrong token) or contract mismatch, 503 backend
+unreachable.
+
+### Forms
+
+`POST /api/forms/{id}/` accepts URL-encoded, multipart (no files) and JSON
+bodies up to 64 KiB. Browsers without JS get a 303 back to
+`{page}#form-success` or `#form-error`; `Accept: application/json` gets JSON
+(`{"ok": true}` or `{"error": {"code", "message", "fields"?}}`).
+
+| Step | On failure |
+| --- | --- |
+| form id in the registry | 404 |
+| honeypot (`fax-number`) filled | answers success, keeps nothing |
+| Turnstile | 403 missing or rejected token; 503 Siteverify unreachable (one retry, same idempotency key); 500 without `TURNSTILE_SECRET_KEY` |
+| fields valid for their Wagtail type | 400 with the field errors |
+| queued on `FORMS_QUEUE` | 503, nothing sent: the visitor tries again |
+| notification email (after the response) | logged as `forms.email_failed`; the submission still reaches Wagtail |
+
+The submission is queued before the email is sent: the queue is the durable
+record, and a failed email must not make the visitor resubmit and create a
+duplicate. The email goes to the form's `notification.to`, with the
+submitter's email as Reply-To and the values as plain text.
+
+The queue consumer posts each submission to
+`{CMS_URL}/api/headless/v1/forms/{id}/submissions`, signed afresh on every
+attempt. 2xx is done; 400 and 404 are permanent (acked and logged with the
+submission as `forms.delivery_permanent_failure`); anything else (401, 5xx,
+timeouts, the backend down) is retried after 1, 2, 4 … minutes up to an hour,
+12 retries over about 7 hours. Then the message goes to the dead letter
+queue, whose consumer logs it in full and emails one alert per batch to
+`FORMS_ALERT_EMAIL` (when set).
+
+**The form registry.** The form endpoint needs each form's fields, recipients
+and page path, which must never be public. The pages loader writes them to
+`src/generated/forms.json` on every content sync, from the whole content store
+(complete after any sync, incremental or not), and only the form endpoint
+imports it. The Worker bundle is rebuilt on every build, so it always has the
+current forms, while prerendered pages do not depend on the registry and are
+not re-rendered when it changes (`pnpm test:incremental`, step 3b). The
+globals loader writes `src/generated/site.json` the same way (the indexable
+host, for media). `src/generated/` is ignored by git.
+
+### Indexing on other hosts
+
+`_headers` sends `X-Robots-Tag: noindex` on every host and removes it on the
+production host of a live site (`site.production_url`, which must be https
+without a port for the host rule; otherwise a live site gets no
+`X-Robots-Tag`). A wrong production URL in the CMS therefore noindexes the
+live site; `check:seo` verifies the effective headers for the production host
+and for other hosts on every build.
+
+## Per-site setup on Cloudflare
+
+1. Edit the per-site block in `cloudflare.config.ts`.
+2. Create the bucket and queues (`cf deploy` can provision bindings, but the
+   dead letter queue is not a binding):
+   `npx cf r2 buckets create --name <site>-media`,
+   `npx cf queues create --queue-name <site>-forms`,
+   `npx cf queues create --queue-name <site>-forms-dlq`.
+3. Onboard the sending domain to Cloudflare Email Service. Recipients outside
+   your verified addresses need a paid Workers plan.
+4. Set the Worker secrets, e.g.
+   `npx cf workers secrets update TURNSTILE_SECRET_KEY --worker <site> --text …`
+   for `CMS_PREVIEW_TOKEN`, `TURNSTILE_SECRET_KEY` and `FORMS_SIGNING_SECRET`.
+5. Attach the custom domain (`workersDev` and preview URLs are off).
+6. In the backend: `FRONTEND_URL` is this site (previews open
+   `{FRONTEND_URL}/api/preview/`), and `FORMS_SIGNING_SECRET` matches the
+   Worker's.
+
+**Workers Builds:** root directory `frontend`, build command `pnpm run build`,
+deploy command `npx cf deploy --prebuilt`, build cache on (it keeps
+`node_modules/.astro`, where incremental builds keep their state), and the
+build variables above.

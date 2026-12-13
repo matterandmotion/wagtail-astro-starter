@@ -1,0 +1,12 @@
+---
+import type { Link } from '../lib/cms/schemas';
+
+interface Props {
+  link: Link;
+  class?: string;
+}
+
+const { link, class: className } = Astro.props;
+---
+
+<a href={link.href} rel={link.external ? 'external' : undefined} class={className}>{link.label}</a>

@@ -1,0 +1,101 @@
+{
+  "id": "page:22",
+  "type": "pages.ArticlePage",
+  "path": "/journal/older-note/",
+  "locale": "en",
+  "title": "An older note",
+  "slug": "older-note",
+  "first_published_at": "2026-12-01T09:00:00Z",
+  "last_published_at": "2026-12-10T12:30:00Z",
+  "breadcrumbs": [
+    {
+      "title": "Home",
+      "path": "/"
+    },
+    {
+      "title": "Journal",
+      "path": "/journal/"
+    },
+    {
+      "title": "An older note",
+      "path": "/journal/older-note/"
+    }
+  ],
+  "seo": {
+    "title": "An older note | Example Co",
+    "description": "",
+    "canonical": "https://www.example.com/journal/older-note/",
+    "robots": {
+      "index": false,
+      "follow": true
+    },
+    "og": {
+      "type": "article",
+      "title": "An older note",
+      "description": "",
+      "image": null
+    },
+    "jsonld": [
+      {
+        "@type": "Article",
+        "@id": "https://www.example.com/journal/older-note/#webpage",
+        "url": "https://www.example.com/journal/older-note/",
+        "name": "An older note",
+        "isPartOf": {
+          "@id": "https://www.example.com/#website"
+        },
+        "breadcrumb": {
+          "@id": "https://www.example.com/journal/older-note/#breadcrumb"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://www.example.com/journal/older-note/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://www.example.com/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Journal",
+            "item": "https://www.example.com/journal/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 3,
+            "name": "An older note",
+            "item": "https://www.example.com/journal/older-note/"
+          }
+        ]
+      }
+    ],
+    "sitemap": {
+      "include": false,
+      "lastmod": null,
+      "images": []
+    },
+    "llms": {
+      "include": false
+    }
+  },
+  "data": {
+    "date": "2026-10-02",
+    "excerpt": "",
+    "image": null,
+    "author": null,
+    "body": [
+      {
+        "type": "heading",
+        "id": "o1",
+        "value": {
+          "text": "A heading",
+          "level": 3
+        }
+      }
+    ]
+  }
+}

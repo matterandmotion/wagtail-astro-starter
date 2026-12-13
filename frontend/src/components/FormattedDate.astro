@@ -1,0 +1,13 @@
+---
+interface Props {
+  /** A plain date, YYYY-MM-DD. */
+  date: string;
+  locale: string;
+}
+
+const { date, locale } = Astro.props;
+// UTC so the calendar date never shifts with the build machine's time zone.
+const label = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+---
+
+<time datetime={date}>{label}</time>

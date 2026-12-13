@@ -1,0 +1,85 @@
+---
+import '../styles/global.css';
+import ConsentBanner from '../components/ConsentBanner.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import Seo from '../components/Seo.astro';
+import Tracking from '../components/Tracking.astro';
+import type { Entry, Globals } from '../lib/cms/schemas';
+import { getPageContext } from '../lib/page-context';
+import { trackingSetup } from '../lib/seo';
+
+interface Props {
+  globals: Globals;
+  /** The CMS page, or null for pages the frontend owns (404). */
+  page: Entry | null;
+  title?: string;
+  description?: string;
+}
+
+const { globals, page, title, description } = Astro.props;
+const { preview } = getPageContext(Astro.locals);
+const tracking = trackingSetup(globals, { preview });
+const consent = tracking?.consent.enabled ?? false;
+---
+
+<!doctype html>
+<html lang={page?.locale ?? globals.site.language}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <Seo
+      globals={globals}
+      seo={page?.seo ?? null}
+      fallbackTitle={title}
+      fallbackDescription={description}
+      preview={preview}
+    />
+    {tracking && <Tracking setup={tracking} />}
+  </head>
+  <body class="flex min-h-screen flex-col bg-white font-sans text-gray-900 antialiased">
+    {
+      tracking?.gtm && !consent && (
+        <noscript>
+          <iframe
+            src={`https://www.googletagmanager.com/ns.html?id=${tracking.gtm}`}
+            height="0"
+            width="0"
+            style="display:none;visibility:hidden"
+            title="Google Tag Manager"
+          />
+        </noscript>
+      )
+    }
+    {
+      tracking?.metaPixel && !consent && (
+        <noscript>
+          <img
+            height="1"
+            width="1"
+            style="display:none"
+            alt=""
+            src={`https://www.facebook.com/tr?id=${tracking.metaPixel}&ev=PageView&noscript=1`}
+          />
+        </noscript>
+      )
+    }
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:bg-white focus:p-2">
+      Skip to content
+    </a>
+    {
+      preview && (
+        <p class="fixed bottom-4 left-4 z-50 rounded bg-amber-400 px-3 py-1 text-sm font-semibold text-gray-900 shadow">
+          Preview
+        </p>
+      )
+    }
+    <Header globals={globals} currentPath={page?.path ?? null} />
+    <main id="main" class="flex-1">
+      <slot />
+    </main>
+    <Footer globals={globals} />
+    {tracking && consent && <ConsentBanner consent={tracking.consent} />}
+  </body>
+</html>

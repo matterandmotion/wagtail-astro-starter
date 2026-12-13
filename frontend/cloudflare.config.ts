@@ -1,0 +1,70 @@
+import { bindings, defineConfig, triggers } from 'cf/config';
+import type { FormSubmissionMessage } from './src/lib/forms/message.ts';
+
+// ---- Per site: everything that differs between sites is in this block. ----
+// The Worker, and the prefix of its bucket and queues.
+const SITE = 'wagtail-astro-starter';
+// Sender of form notifications and alerts: an address on a domain onboarded
+// to Cloudflare Email Service.
+const FORMS_FROM_EMAIL = 'forms@example.com';
+// Where to report form submissions that could not be stored after every
+// retry; empty for logs only.
+const FORMS_ALERT_EMAIL: string = '';
+// ---------------------------------------------------------------------------
+
+const FORMS_QUEUE = `${SITE}-forms`;
+const FORMS_DEAD_LETTER_QUEUE = `${SITE}-forms-dlq`;
+// The backend origin comes from the build environment, where the content
+// loaders read it too, so it is set once per site (Workers Builds variable).
+// Bound only when set: the adapter copies text bindings into process.env,
+// and a placeholder would hide a missing CMS_URL from the loaders.
+const CMS_URL = process.env.CMS_URL?.trim();
+
+export default defineConfig({
+  worker: {
+    name: SITE,
+    compatibilityDate: '2026-12-01',
+    // Media, previews and form posts (src/worker.ts); the adapter's own
+    // entrypoint handles the rest through Astro.
+    entrypoint: './src/worker.ts',
+    assets: { notFoundHandling: '404-page' },
+    env: {
+      // Wagtail uploads land here; the Worker serves them at /media/*.
+      MEDIA: bindings.r2({ name: `${SITE}-media` }),
+      ...(CMS_URL ? { CMS_URL: bindings.text(CMS_URL) } : {}),
+      // The backend's headless API token (HEADLESS_BUILD_TOKEN, the value of
+      // CMS_BUILD_TOKEN) for previews. Its own name: the adapter copies
+      // .dev.vars secrets into process.env, and must not replace the build's.
+      CMS_PREVIEW_TOKEN: bindings.secret(),
+      TURNSTILE_SECRET_KEY: bindings.secret(),
+      // Shared with the backend (FORMS_SIGNING_SECRET there) to sign deliveries.
+      FORMS_SIGNING_SECRET: bindings.secret(),
+      FORMS_QUEUE: bindings.queue<FormSubmissionMessage>({ name: FORMS_QUEUE }),
+      FORMS_DEAD_LETTER_QUEUE: bindings.text(FORMS_DEAD_LETTER_QUEUE),
+      FORMS_FROM_EMAIL: bindings.text(FORMS_FROM_EMAIL),
+      FORMS_ALERT_EMAIL: bindings.text(FORMS_ALERT_EMAIL),
+      EMAIL: bindings.sendEmail({ allowedSenderAddresses: [FORMS_FROM_EMAIL] }),
+    },
+    triggers: [
+      // Deliveries back off from 1 minute to 1 hour (src/lib/forms/consumer.ts):
+      // 12 retries span about 7 hours before a submission is dead-lettered.
+      triggers.queue({
+        name: FORMS_QUEUE,
+        deadLetterQueue: FORMS_DEAD_LETTER_QUEUE,
+        maxBatchSize: 10,
+        maxBatchTimeout: 5,
+        maxRetries: 12,
+        // Only if the consumer itself throws; deliveries set their own delay.
+        retryDelay: 60,
+      }),
+      // One alert per batch; retried if the alert email fails.
+      triggers.queue({ name: FORMS_DEAD_LETTER_QUEUE, maxBatchSize: 50, maxBatchTimeout: 60, maxRetries: 5 }),
+    ],
+    // /cdn-cgi/image/... for images on the site's own zone (src/lib/images.ts).
+    images: { urlTransformations: { enabled: true } },
+    observability: { enabled: true },
+    // Served only on the site's custom domain, attached per site.
+    workersDev: false,
+    previewUrls: false,
+  },
+});
