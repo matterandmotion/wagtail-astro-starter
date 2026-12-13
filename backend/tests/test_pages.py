@@ -1,15 +1,17 @@
 import pytest
 from django.core.exceptions import ValidationError
-from django.core.management import call_command
-from wagtail.models import Page
+from django.core.management import CommandError, call_command
+from wagtail.images import get_image_model
+from wagtail.models import Page, ReferenceIndex
 from wagtail.test.utils.form_data import nested_form_data, streamfield
 
 from core.validators import is_reserved_top_level_slug, validate_link_url
 from headless.models import DirtyKey, Snapshot
+from headless.snapshots import mark_all_dirty
 from pages.blocks import LinkBlock, RequiredLinkBlock
 from pages.models import Person, StandardPage
 
-from .conftest import standard_page
+from .conftest import settle, standard_page
 
 pytestmark = pytest.mark.django_db
 
@@ -198,3 +200,35 @@ class TestDemoContent:
 
         assert Snapshot.objects.get(key=f"page:{home.pk}").hash != "stale"
         assert "Snapshot drift repaired" in caplog.text
+
+
+class TestBenchmarkContent:
+    def test_seed_benchmark_leaves_a_consistent_site(self, home):
+        call_command("seed_benchmark", "--pages", "60", stdout=None)
+
+        # 60 leaves (36 standard pages, 24 articles) in one section and one journal.
+        section = Page.objects.get(slug="bench-section-1")
+        journal = Page.objects.get(slug="bench-journal-1")
+        assert section.get_children().live().count() == 36
+        assert journal.get_children().live().count() == 24
+        # The bulk load skips the per-save work, so it must leave the snapshots
+        # exactly as a full re-serialization would, with nothing pending...
+        assert not DirtyKey.objects.exists()
+        mark_all_dirty()
+        assert settle() == set()
+        # ...and the reference index filled in, which cross-object invalidation needs.
+        image = get_image_model().objects.get(title="Benchmark image 01")
+        assert ReferenceIndex.get_references_to(image).exists()
+
+    def test_seed_benchmark_restores_the_save_signal(self, home):
+        call_command("seed_benchmark", "--pages", "1", stdout=None)
+
+        standard_page(home, "After the load", "after-the-load")
+
+        assert DirtyKey.objects.exists()
+
+    def test_seed_benchmark_needs_a_fresh_database(self, home):
+        call_command("seed_benchmark", "--pages", "1", stdout=None)
+
+        with pytest.raises(CommandError, match="fresh database"):
+            call_command("seed_benchmark", "--pages", "1", stdout=None)

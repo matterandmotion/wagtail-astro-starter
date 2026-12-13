@@ -137,6 +137,38 @@ jobs:
       - run: pnpm build:mock
       - run: pnpm contract:check
 
+  e2e:
+    name: End to end (real backend, real build)
+    # Only worth running once each side passes on its own.
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          cache-python: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: uv sync
+        working-directory: backend
+      # Fills the pnpm store, so the suite's copy of the frontend installs offline.
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: node e2e/run.mjs
+
   ops:
     name: Ops scripts
     runs-on: ubuntu-latest

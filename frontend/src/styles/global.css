@@ -1,4 +1,12 @@
-@import "tailwindcss";
+/*
+ * Classes come from src/ only. By default Tailwind scans the whole project
+ * (README, scripts, tests, and the build output wherever no .gitignore hides
+ * it), so a word there that looks like a class changes the CSS inlined into
+ * every page, and an incremental build re-renders every page. The generated
+ * Worker data holds CMS text, which must not shape the CSS either.
+ */
+@import "tailwindcss" source("../");
+@source not "../generated";
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
