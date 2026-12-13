@@ -210,8 +210,8 @@ items fails the build (Cloudflare's static redirect limit).
 
 Called by the frontend's on-demand preview route
 (`/api/preview/?content_type=…&token=…`, opened by Wagtail through
-wagtail-headless-preview). Returns the draft as a normal Entry; `hash` may be
-an empty string. A page that has never been saved previews with `id`
+wagtail-headless-preview). Returns the draft as a normal Entry; `hash` is
+always present but may be an empty string. A page that has never been saved previews with `id`
 `page:0` (and `form.id` 0), and `first_published_at`, `last_published_at` and
 `seo.sitemap.lastmod` may be null in previews.
 
@@ -321,7 +321,9 @@ fallbacks; it renders what it gets, then applies staging rules on top.
 - The frontend merges `globals.seo.jsonld` and `entry.seo.jsonld` into one
   `<script type="application/ld+json">` with a single `@graph`, escaping `<`
   so the JSON cannot close the script tag.
-- `sitemap.include` is false for noindex pages.
+- `sitemap.include` is false for noindex pages. `sitemap.images` lists the
+  images the page shows (main image first, then images in its content), not
+  the social image.
 
 ### Image
 
