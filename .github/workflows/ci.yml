@@ -117,20 +117,38 @@ jobs:
           diff --recursive "$RUNNER_TEMP/fixtures" ../contract/fixtures
 
   seo-package:
-    name: SEO package (Python ${{ matrix.python }}, Wagtail ${{ matrix.wagtail.name }})
+    name: SEO package (Python ${{ matrix.python }}, ${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      # Same rows as the package's own CI. Django is pinned explicitly because
+      # Wagtail 7.4 declares no upper bound on Django.
       matrix:
-        python: ["3.10", "3.14"]
-        wagtail:
-          - id: lts
-            name: 7.4 LTS
-            spec: wagtail>=7.4,<7.5
+        include:
+          # Every supported LTS, from its oldest supported Python and Django.
+          - id: lts-django52
+            name: Wagtail 7.4 LTS, Django 5.2
+            python: "3.10"
+            wagtail: wagtail>=7.4,<7.5
+            django: django>=5.2,<5.3
+          - id: lts-django60
+            name: Wagtail 7.4 LTS, Django 6.0
+            python: "3.14"
+            wagtail: wagtail>=7.4,<7.5
+            django: django>=6.0,<6.1
+          # The latest release (needs Python 3.11+) with the oldest Django it supports.
+          - id: latest-django52
+            name: latest Wagtail, Django 5.2
+            python: "3.11"
+            wagtail: wagtail
+            django: django>=5.2,<5.3
+          # Everything at its newest version.
           - id: latest
-            name: latest
-            spec: wagtail
+            name: latest Wagtail and Django
+            python: "3.14"
+            wagtail: wagtail
+            django: django
     defaults:
       run:
         working-directory: packages/wagtail-headless-seo
@@ -138,7 +156,8 @@ jobs:
       UV_PYTHON: ${{ matrix.python }}
       # Fail if uv.lock is stale; --with only overlays the Wagtail under test.
       UV_LOCKED: "1"
-      WAGTAIL_SPEC: ${{ matrix.wagtail.spec }}
+      WAGTAIL_SPEC: ${{ matrix.wagtail }}
+      DJANGO_SPEC: ${{ matrix.django }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,11 +168,12 @@ jobs:
           cache-dependency-glob: |
             packages/wagtail-headless-seo/pyproject.toml
             packages/wagtail-headless-seo/uv.lock
-          cache-suffix: py${{ matrix.python }}-wagtail-${{ matrix.wagtail.id }}
+          cache-suffix: py${{ matrix.python }}-${{ matrix.id }}
           cache-python: true
-      - run: uv run --with "$WAGTAIL_SPEC" ruff check .
-      - run: uv run --with "$WAGTAIL_SPEC" ruff format --check .
-      - run: uv run --with "$WAGTAIL_SPEC" pytest
+      - run: uv run --with "$WAGTAIL_SPEC" --with "$DJANGO_SPEC" python -c "import django, wagtail; print('Wagtail', wagtail.__version__, 'Django', django.__version__)"
+      - run: uv run --with "$WAGTAIL_SPEC" --with "$DJANGO_SPEC" ruff check .
+      - run: uv run --with "$WAGTAIL_SPEC" --with "$DJANGO_SPEC" ruff format --check .
+      - run: uv run --with "$WAGTAIL_SPEC" --with "$DJANGO_SPEC" pytest
 
   frontend:
     name: Frontend
