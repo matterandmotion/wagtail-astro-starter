@@ -1,0 +1,34 @@
+---
+// Every CMS page, home included. A page is skipped by incremental builds when
+// its cacheKey (its own hash + the globals hash) and its code are unchanged.
+import type { GetStaticPaths } from 'astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import Base from '../layouts/Base.astro';
+import type { Entry } from '../lib/cms/schemas';
+import { setPageContext } from '../lib/page-context';
+import { pageCacheKey, pathParam } from '../lib/routes';
+import { getGlobals, getPages } from '../lib/site';
+import PageTemplate from '../templates/PageTemplate.astro';
+
+export const getStaticPaths = (async () => {
+  const [globals, pages] = await Promise.all([getGlobals(), getPages()]);
+  return pages.map((page) => ({
+    params: { path: pathParam(page.data.path) },
+    props: { page: page.data },
+    cacheKey: pageCacheKey(page, globals),
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  page: Entry;
+}
+
+const { page } = Astro.props;
+const { data: globals } = await getGlobals();
+setPageContext(Astro.locals, globals);
+---
+
+<Base globals={globals} page={page}>
+  <Breadcrumbs items={page.breadcrumbs} />
+  <PageTemplate page={page} />
+</Base>

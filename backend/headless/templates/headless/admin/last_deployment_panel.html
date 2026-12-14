@@ -1,0 +1,24 @@
+{% load wagtailadmin_tags %}
+{% panel id="last-deployment" heading="Website deployment" classname="w-panel--dashboard" %}
+    {% if deployment %}
+        <p>
+            Last deployment:
+            <strong>{% if tracking_problem and deployment.status in deployment.PENDING_STATUSES %}Status unknown{% else %}{{ deployment.get_status_display }}{% endif %}</strong>,
+            requested {{ deployment.requested_at|timesince }} ago ({{ deployment.reason }}).
+        </p>
+    {% else %}
+        <p>The website has not been deployed from the CMS yet.</p>
+    {% endif %}
+    {% if tracking_problem %}
+        {% help_block status="warning" %}<p>{{ tracking_problem }}</p>{% endhelp_block %}
+    {% endif %}
+    {% if skipped_redirects %}
+        {% help_block status="warning" %}
+            <p>
+                {{ skipped_redirects }} redirect{{ skipped_redirects|pluralize }} cannot be published to the website.
+                <a href="{% url 'headless_deployments' %}#skipped-redirects">See why</a>
+            </p>
+        {% endhelp_block %}
+    {% endif %}
+    <p><a href="{% url 'headless_deployments' %}">View deployments</a></p>
+{% endpanel %}

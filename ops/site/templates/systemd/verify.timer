@@ -1,0 +1,14 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+[Unit]
+Description=@SITE@ backend: nightly snapshot verification
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+# Sites queue on the host-wide lock; a fixed offset keeps the queue short.
+RandomizedDelaySec=2h
+FixedRandomDelay=yes
+Persistent=true
+
+[Install]
+WantedBy=timers.target

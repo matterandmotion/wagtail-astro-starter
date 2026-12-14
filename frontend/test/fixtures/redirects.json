@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "from": "/old-about/",
+      "to": "/about/",
+      "status": 301
+    },
+    {
+      "from": "/promo/",
+      "to": "https://partner.example.org/",
+      "status": 302
+    }
+  ]
+}

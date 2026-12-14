@@ -1,0 +1,15 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+[Unit]
+Description=@SITE@ backend: scheduled publishing, due tasks and build checks every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+# A fixed per-site offset spreads the sites over the window. AccuracySec keeps
+# it: by default systemd fires every timer due within the same minute at once.
+RandomizedDelaySec=4min
+FixedRandomDelay=yes
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

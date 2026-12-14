@@ -1,0 +1,14 @@
+---
+import type { BlockOf } from '../../lib/cms/schemas';
+
+interface Props {
+  block: BlockOf<'quote'>;
+}
+
+const { text, attribution } = Astro.props.block.value;
+---
+
+<figure class="border-l-4 border-gray-900 pl-4">
+  <blockquote class="text-xl italic"><p>{text}</p></blockquote>
+  {attribution && <figcaption class="mt-2 text-sm text-gray-600">{attribution}</figcaption>}
+</figure>

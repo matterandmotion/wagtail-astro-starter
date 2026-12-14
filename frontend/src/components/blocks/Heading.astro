@@ -1,0 +1,12 @@
+---
+import type { BlockOf } from '../../lib/cms/schemas';
+
+interface Props {
+  block: BlockOf<'heading'>;
+}
+
+const { text, level } = Astro.props.block.value;
+const Tag = `h${level}` as const;
+---
+
+<Tag class:list={['font-semibold', level === 2 ? 'text-2xl' : 'text-xl']}>{text}</Tag>

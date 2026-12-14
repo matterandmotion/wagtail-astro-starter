@@ -1,0 +1,51 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+#
+# One Django start-up for the periodic work: publish scheduled pages, run the
+# tasks that are due, and check frontend builds that no task follows. The
+# tasks matter while the backend is asleep: a scheduled publish queues
+# snapshot and build tasks, and the build checks queue themselves, with no
+# worker running to take them.
+[Unit]
+Description=@SITE@ backend: scheduled publishing, due tasks and build checks
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@SITE@
+Group=@SITE@
+Slice=site-@SITE@.slice
+WorkingDirectory=@SITE_ROOT@/current/backend
+Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=@ENV_FILE@
+ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py tick
+TimeoutStartSec=30min
+Nice=5
+MemoryHigh=@TASK_MEMORY_HIGH@
+MemoryMax=@TASK_MEMORY_MAX@
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: cffi/ctypes callbacks need writable+executable pages.
+RemoveIPC=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

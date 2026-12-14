@@ -1,0 +1,118 @@
+{
+  "site": {
+    "name": "Example Co",
+    "status": "staging",
+    "production_url": "https://www.example.com",
+    "language": "en"
+  },
+  "seo": {
+    "site_name": "Example Co",
+    "default_og_image": {
+      "id": 12,
+      "src": "/media/original_images/team.jpg",
+      "width": 4000,
+      "height": 2667,
+      "alt": "The team in the studio",
+      "focal_point": {
+        "x": 0.42,
+        "y": 0.35
+      }
+    },
+    "twitter_site": "@example",
+    "verification": {
+      "google": "google-token",
+      "bing": null,
+      "facebook": null
+    },
+    "jsonld": [
+      {
+        "@type": "ProfessionalService",
+        "@id": "https://www.example.com/#organization",
+        "name": "Example Co",
+        "url": "https://www.example.com/"
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://www.example.com/#website",
+        "name": "Example Co",
+        "url": "https://www.example.com/",
+        "publisher": {
+          "@id": "https://www.example.com/#organization"
+        },
+        "description": "Calm </script><script>alert(1)</script> spaces"
+      }
+    ],
+    "robots_txt": "User-agent: *\nDisallow: /\n",
+    "llms": {
+      "summary": "Example Co is a design studio.",
+      "details": "We design interiors and furniture."
+    },
+    "indexnow_key": null
+  },
+  "tracking": {
+    "ga4": null,
+    "gtm": null,
+    "meta_pixel": null,
+    "consent": {
+      "enabled": false,
+      "message": "We use cookies to measure how the site is used.",
+      "accept_label": "Accept",
+      "reject_label": "Decline",
+      "policy": null
+    }
+  },
+  "images": {
+    "quality": 85
+  },
+  "navigation": {
+    "primary": [
+      {
+        "label": "About",
+        "href": "/about/",
+        "external": false,
+        "children": []
+      },
+      {
+        "label": "Journal",
+        "href": "/journal/",
+        "external": false,
+        "children": [
+          {
+            "label": "New studio",
+            "href": "/journal/new-studio/",
+            "external": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "label": "Contact",
+        "href": "/contact/",
+        "external": false,
+        "children": []
+      }
+    ],
+    "footer": [
+      {
+        "label": "Instagram",
+        "href": "https://instagram.com/example",
+        "external": true,
+        "children": []
+      }
+    ]
+  },
+  "footer": {
+    "text": [
+      {
+        "kind": "html",
+        "html": "<p>© Example Co</p>"
+      }
+    ],
+    "social": [
+      {
+        "platform": "instagram",
+        "url": "https://instagram.com/example"
+      }
+    ]
+  }
+}

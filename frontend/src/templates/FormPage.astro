@@ -1,0 +1,24 @@
+---
+import CmsForm from '../components/forms/CmsForm.astro';
+import RichText from '../components/RichText.astro';
+import type { EntryOf } from '../lib/cms/schemas';
+
+interface Props {
+  page: EntryOf<'pages.FormPage'>;
+}
+
+const { page } = Astro.props;
+---
+
+<article class="mx-auto max-w-2xl px-4 py-10">
+  <h1 class="text-4xl font-bold tracking-tight">{page.title}</h1>
+  {page.data.intro.length > 0 && <RichText content={page.data.intro} class="mt-4" />}
+  {
+    /* A form published before the admin required a field has nothing to submit. */
+    page.data.form.fields.length > 0 && (
+      <div class="mt-8">
+        <CmsForm form={page.data.form} thankYou={page.data.thank_you} name={page.title} />
+      </div>
+    )
+  }
+</article>

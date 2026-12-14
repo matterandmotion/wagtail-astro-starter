@@ -1,0 +1,41 @@
+# Weekly, one grouped pull request per ecosystem. A short cooldown skips
+# releases that are only days old (security updates are not delayed).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Wagtail and Django stay on their LTS lines (the version policy): moving to
+  # the next LTS is a deliberate upgrade, not a Dependabot bump.
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: wagtail
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: django
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      backend:
+        patterns: ["*"]
+
+  # Astro and its adapter follow the latest release, majors included.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      frontend:
+        patterns: ["*"]

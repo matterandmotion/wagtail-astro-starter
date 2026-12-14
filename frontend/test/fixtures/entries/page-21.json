@@ -1,0 +1,137 @@
+{
+  "id": "page:21",
+  "type": "pages.ArticlePage",
+  "path": "/journal/new-studio/",
+  "locale": "en",
+  "title": "Opening our new studio",
+  "slug": "new-studio",
+  "first_published_at": "2026-12-01T09:00:00Z",
+  "last_published_at": "2026-12-10T12:30:00Z",
+  "breadcrumbs": [
+    {
+      "title": "Home",
+      "path": "/"
+    },
+    {
+      "title": "Journal",
+      "path": "/journal/"
+    },
+    {
+      "title": "Opening our new studio",
+      "path": "/journal/new-studio/"
+    }
+  ],
+  "seo": {
+    "title": "Opening our new studio | Example Co",
+    "description": "We moved.",
+    "canonical": "https://www.example.com/journal/new-studio/",
+    "robots": {
+      "index": true,
+      "follow": true
+    },
+    "og": {
+      "type": "article",
+      "title": "Opening our new studio",
+      "description": "We moved.",
+      "image": {
+        "id": 13,
+        "src": "/media/original_images/studio.jpg",
+        "width": 1600,
+        "height": 1067,
+        "alt": "",
+        "focal_point": null
+      }
+    },
+    "jsonld": [
+      {
+        "@type": "Article",
+        "@id": "https://www.example.com/journal/new-studio/#webpage",
+        "url": "https://www.example.com/journal/new-studio/",
+        "name": "Opening our new studio",
+        "isPartOf": {
+          "@id": "https://www.example.com/#website"
+        },
+        "breadcrumb": {
+          "@id": "https://www.example.com/journal/new-studio/#breadcrumb"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://www.example.com/journal/new-studio/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://www.example.com/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Journal",
+            "item": "https://www.example.com/journal/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 3,
+            "name": "Opening our new studio",
+            "item": "https://www.example.com/journal/new-studio/"
+          }
+        ]
+      }
+    ],
+    "sitemap": {
+      "include": true,
+      "lastmod": "2026-12-10T12:30:00Z",
+      "images": [
+        "/media/original_images/studio.jpg"
+      ]
+    },
+    "llms": {
+      "include": true
+    }
+  },
+  "data": {
+    "date": "2026-11-30",
+    "excerpt": "We moved.",
+    "image": {
+      "id": 13,
+      "src": "/media/original_images/studio.jpg",
+      "width": 1600,
+      "height": 1067,
+      "alt": "",
+      "focal_point": null
+    },
+    "author": {
+      "id": 2,
+      "name": "Alex Example",
+      "role": "Principal",
+      "image": {
+        "id": 15,
+        "src": "/media/original_images/author.jpg",
+        "width": 600,
+        "height": 600,
+        "alt": "Portrait of Alex Example",
+        "focal_point": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      },
+      "url": "https://example.org/alex"
+    },
+    "body": [
+      {
+        "type": "paragraph",
+        "id": "n1",
+        "value": {
+          "content": [
+            {
+              "kind": "html",
+              "html": "<p>Our new studio is open. <a href=\"/journal/older-note/\">An older note</a>.</p>"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

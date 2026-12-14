@@ -1,0 +1,49 @@
+{% load wagtailadmin_tags %}
+{# Rendered first on the dashboard, and only when there is something to act on. #}
+{% if failed_deployment or intakes_to_review or unusable_addresses %}
+    {% panel id="website-alerts" heading="Needs attention" classname="w-panel--dashboard" %}
+        {% if failed_deployment %}
+            {% help_block status="critical" %}
+                <p>
+                    <strong>The website was not updated.</strong>
+                    The last deployment ({{ failed_deployment.reason }}, requested
+                    {{ failed_deployment.requested_at|timesince }} ago) ended as
+                    “{{ failed_deployment.get_status_display }}”{% if failed_deployment.message %}: {{ failed_deployment.message }}{% endif %}
+                    Recent changes are not on the website until a deployment succeeds.
+                    {% if can_view_deployments %}
+                        <a href="{% url 'headless_deployments' %}">View deployments</a>
+                    {% else %}
+                        Please tell your site administrator.
+                    {% endif %}
+                </p>
+            {% endhelp_block %}
+        {% endif %}
+        {% if unusable_addresses %}
+            {% help_block status="critical" %}
+                <p>
+                    <strong>Some form notifications cannot be sent.</strong>
+                    The website leaves out these notification addresses, so nobody there
+                    is told about new submissions:
+                </p>
+                <ul>
+                    {% for page, addresses in unusable_addresses %}
+                        <li>
+                            <a href="{% url 'wagtailadmin_pages:edit' page.pk %}">{{ page.title }}</a>:
+                            {{ addresses|join:", " }}
+                        </li>
+                    {% endfor %}
+                </ul>
+                <p>Correct the address under “To address” on each form and publish it.</p>
+            {% endhelp_block %}
+        {% endif %}
+        {% if intakes_to_review %}
+            {% help_block status="warning" %}
+                <p>
+                    {{ intakes_to_review }} form submission{{ intakes_to_review|pluralize }}
+                    arrived after the form changed or was removed, and need{{ intakes_to_review|pluralize:"s," }} a look.
+                    <a href="{% url 'headless_form_review' %}">Review submissions</a>
+                </p>
+            {% endhelp_block %}
+        {% endif %}
+    {% endpanel %}
+{% endif %}

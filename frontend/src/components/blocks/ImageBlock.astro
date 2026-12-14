@@ -1,0 +1,15 @@
+---
+import type { BlockOf } from '../../lib/cms/schemas';
+import CmsImage from '../CmsImage.astro';
+
+interface Props {
+  block: BlockOf<'image'>;
+}
+
+const { image, caption } = Astro.props.block.value;
+---
+
+<figure>
+  <CmsImage image={image} sizes="(min-width: 48rem) 44rem, calc(100vw - 2rem)" class="w-full" />
+  {caption && <figcaption class="mt-2 text-sm text-gray-600">{caption}</figcaption>}
+</figure>

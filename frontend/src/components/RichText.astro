@@ -1,0 +1,32 @@
+---
+// CMS rich text: HTML segments arrive sanitized with final link paths; image
+// segments are rendered responsively instead of as fixed renditions.
+import type { RichText } from '../lib/cms/schemas';
+import CmsImage from './CmsImage.astro';
+
+interface Props {
+  content: RichText;
+  class?: string;
+}
+
+const { content, class: className } = Astro.props;
+const sizes = {
+  fullwidth: '(min-width: 48rem) 44rem, calc(100vw - 2rem)',
+  left: '(min-width: 48rem) 22rem, (min-width: 40rem) 50vw, calc(100vw - 2rem)',
+  right: '(min-width: 48rem) 22rem, (min-width: 40rem) 50vw, calc(100vw - 2rem)',
+} as const;
+---
+
+<div class:list={['rich-text', className]}>
+  {
+    content.map((segment) =>
+      segment.kind === 'html' ? (
+        <Fragment set:html={segment.html} />
+      ) : (
+        <figure class={`rich-text-image rich-text-image--${segment.format}`}>
+          <CmsImage image={segment.image} sizes={sizes[segment.format]} class="w-full" />
+        </figure>
+      ),
+    )
+  }
+</div>

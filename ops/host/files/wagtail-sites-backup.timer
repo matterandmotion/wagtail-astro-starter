@@ -1,0 +1,11 @@
+# Installed by ops/host/bootstrap.sh.
+[Unit]
+Description=Nightly backup of every site database
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

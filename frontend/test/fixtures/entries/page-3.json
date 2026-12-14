@@ -1,0 +1,192 @@
+{
+  "id": "page:3",
+  "type": "pages.HomePage",
+  "path": "/",
+  "locale": "en",
+  "title": "Home",
+  "slug": "home",
+  "first_published_at": "2026-12-01T09:00:00Z",
+  "last_published_at": "2026-12-10T12:30:00Z",
+  "breadcrumbs": [
+    {
+      "title": "Home",
+      "path": "/"
+    }
+  ],
+  "seo": {
+    "title": "Example Co | Design studio",
+    "description": "Example Co designs calm, useful spaces.",
+    "canonical": "https://www.example.com/",
+    "robots": {
+      "index": true,
+      "follow": true
+    },
+    "og": {
+      "type": "website",
+      "title": "Example Co",
+      "description": "Example Co designs calm, useful spaces.",
+      "image": {
+        "id": 12,
+        "src": "/media/original_images/team.jpg",
+        "width": 4000,
+        "height": 2667,
+        "alt": "The team in the studio",
+        "focal_point": {
+          "x": 0.42,
+          "y": 0.35
+        }
+      }
+    },
+    "jsonld": [
+      {
+        "@type": "WebPage",
+        "@id": "https://www.example.com/#webpage",
+        "url": "https://www.example.com/",
+        "name": "Example Co",
+        "isPartOf": {
+          "@id": "https://www.example.com/#website"
+        }
+      }
+    ],
+    "sitemap": {
+      "include": true,
+      "lastmod": "2026-12-10T12:30:00Z",
+      "images": [
+        "/media/original_images/team.jpg"
+      ]
+    },
+    "llms": {
+      "include": true
+    }
+  },
+  "data": {
+    "hero": {
+      "heading": "We design spaces",
+      "text": "Interiors and furniture for homes and studios.",
+      "image": {
+        "id": 12,
+        "src": "/media/original_images/team.jpg",
+        "width": 4000,
+        "height": 2667,
+        "alt": "The team in the studio",
+        "focal_point": {
+          "x": 0.42,
+          "y": 0.35
+        }
+      }
+    },
+    "body": [
+      {
+        "type": "heading",
+        "id": "b1",
+        "value": {
+          "text": "What we do",
+          "level": 2
+        }
+      },
+      {
+        "type": "paragraph",
+        "id": "b2",
+        "value": {
+          "content": [
+            {
+              "kind": "html",
+              "html": "<p>We are a <a href=\"/about/\">small team</a> working on <strong>interiors</strong>.</p>"
+            },
+            {
+              "kind": "image",
+              "image": {
+                "id": 13,
+                "src": "/media/original_images/studio.jpg",
+                "width": 1600,
+                "height": 1067,
+                "alt": "",
+                "focal_point": null
+              },
+              "format": "right"
+            },
+            {
+              "kind": "html",
+              "html": "<p>Read our <a href=\"/journal/\">journal</a> or <a href=\"/media/documents/brochure.pdf\">download the brochure</a>.</p>"
+            }
+          ]
+        }
+      },
+      {
+        "type": "image",
+        "id": "b3",
+        "value": {
+          "image": {
+            "id": 14,
+            "src": "/media/original_images/chair.jpg",
+            "width": 1200,
+            "height": 1500,
+            "alt": "A chair in the showroom",
+            "focal_point": {
+              "x": 0.5,
+              "y": 0.3
+            }
+          },
+          "caption": "Our newest chair."
+        }
+      },
+      {
+        "type": "quote",
+        "id": "b4",
+        "value": {
+          "text": "Good design is quiet.",
+          "attribution": "A client"
+        }
+      },
+      {
+        "type": "gallery",
+        "id": "b5",
+        "value": {
+          "images": [
+            {
+              "image": {
+                "id": 12,
+                "src": "/media/original_images/team.jpg",
+                "width": 4000,
+                "height": 2667,
+                "alt": "The team in the studio",
+                "focal_point": {
+                  "x": 0.42,
+                  "y": 0.35
+                }
+              },
+              "caption": "The team"
+            },
+            {
+              "image": {
+                "id": 14,
+                "src": "/media/original_images/chair.jpg",
+                "width": 1200,
+                "height": 1500,
+                "alt": "A chair in the showroom",
+                "focal_point": {
+                  "x": 0.5,
+                  "y": 0.3
+                }
+              },
+              "caption": ""
+            }
+          ]
+        }
+      },
+      {
+        "type": "call_to_action",
+        "id": "b6",
+        "value": {
+          "heading": "Start a project",
+          "text": "Tell us about your space.",
+          "link": {
+            "label": "Contact us",
+            "href": "/contact/",
+            "external": false
+          }
+        }
+      }
+    ]
+  }
+}

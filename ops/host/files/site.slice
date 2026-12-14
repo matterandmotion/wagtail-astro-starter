@@ -1,0 +1,9 @@
+# Installed by ops/host/bootstrap.sh. Parent of every site-<name>.slice (those
+# are implicit). Caps all site backends together so PostgreSQL, Nginx and
+# sshd keep headroom; per-site limits live in the site units.
+[Unit]
+Description=Wagtail site backends
+
+[Slice]
+MemoryHigh=65%
+MemoryMax=70%

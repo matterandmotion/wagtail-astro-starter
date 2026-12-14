@@ -1,0 +1,53 @@
+---
+import type { Globals } from '../lib/cms/schemas';
+
+interface Props {
+  globals: Globals;
+  currentPath: string | null;
+}
+
+const { globals, currentPath } = Astro.props;
+const items = globals.navigation.primary;
+---
+
+<header class="border-b border-gray-200">
+  <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+    <a href="/" class="text-lg font-semibold">{globals.site.name}</a>
+    {
+      items.length > 0 && (
+        <nav aria-label="Main">
+          <ul class="flex flex-wrap gap-x-6 gap-y-2">
+            {items.map((item) => (
+              <li class="group relative">
+                <a
+                  href={item.href}
+                  rel={item.external ? 'external' : undefined}
+                  aria-current={item.href === currentPath ? 'page' : undefined}
+                  class="hover:underline aria-[current=page]:font-semibold"
+                >
+                  {item.label}
+                </a>
+                {item.children.length > 0 && (
+                  <ul class="absolute left-0 z-10 hidden min-w-48 border border-gray-200 bg-white py-2 shadow-sm group-focus-within:block group-hover:block">
+                    {item.children.map((child) => (
+                      <li>
+                        <a
+                          href={child.href}
+                          rel={child.external ? 'external' : undefined}
+                          aria-current={child.href === currentPath ? 'page' : undefined}
+                          class="block px-4 py-1 hover:bg-gray-100"
+                        >
+                          {child.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+  </div>
+</header>

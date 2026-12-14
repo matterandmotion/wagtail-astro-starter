@@ -1,0 +1,38 @@
+---
+// Wagtail's preview panel loads /api/preview/?content_type=…&token=… in an
+// iframe (wagtail-headless-preview). Rendered by the Worker on each request
+// with the same templates as the static pages; the content store is never
+// imported here (check:bundle enforces it). See src/lib/preview.ts.
+import { env } from 'cloudflare:workers';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import PreviewError from '../../components/PreviewError.astro';
+import Base from '../../layouts/Base.astro';
+import { createCmsClient } from '../../lib/cms/client';
+import { setPageContext } from '../../lib/page-context';
+import { loadPreview, previewHeaders } from '../../lib/preview';
+import PageTemplate from '../../templates/PageTemplate.astro';
+
+export const prerender = false;
+
+for (const [name, value] of Object.entries(previewHeaders(env.CMS_URL))) {
+  Astro.response.headers.set(name, value);
+}
+
+// An editor is waiting: fail fast rather than retry for long.
+const result = await loadPreview(Astro.url.searchParams, { cmsUrl: env.CMS_URL, token: env.CMS_PREVIEW_TOKEN }, (options) =>
+  createCmsClient({ ...options, timeoutMs: 15_000, attempts: 2, retryDelayMs: 500 }),
+);
+if (!result.ok) Astro.response.status = result.status;
+else setPageContext(Astro.locals, result.globals, { preview: true });
+---
+
+{
+  result.ok ? (
+    <Base globals={result.globals} page={result.entry}>
+      <Breadcrumbs items={result.entry.breadcrumbs} />
+      <PageTemplate page={result.entry} />
+    </Base>
+  ) : (
+    <PreviewError status={result.status} title={result.title} message={result.message} />
+  )
+}

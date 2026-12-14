@@ -1,0 +1,42 @@
+---
+// Every CMS image goes through here (blocks, rich text, cards, heroes).
+// Fluid images pass `sizes`; fixed-size images (avatars, logos) pass `width`.
+// `aspectRatio` crops around the editor's focal point.
+import type { HTMLAttributes } from 'astro/types';
+import type { Image } from '../lib/cms/schemas';
+import { fixedImage, fluidImage, parseAspectRatio } from '../lib/images';
+import { getPageContext } from '../lib/page-context';
+
+type Props = Omit<HTMLAttributes<'img'>, 'src' | 'srcset' | 'sizes' | 'width' | 'height' | 'alt' | 'loading'> & {
+  image: Image;
+  sizes?: string;
+  width?: number;
+  aspectRatio?: number | string;
+  /** The LCP image: loaded eagerly with high fetch priority. */
+  priority?: boolean;
+  crispness?: number;
+};
+
+const { image, sizes, width, aspectRatio, priority = false, crispness, class: className, ...rest } = Astro.props;
+const settings = getPageContext(Astro.locals).image;
+const ratio = aspectRatio === undefined ? undefined : parseAspectRatio(aspectRatio);
+
+let attributes;
+if (width !== undefined) {
+  attributes = fixedImage(image, { width, aspectRatio: ratio }, settings);
+} else if (sizes) {
+  attributes = fluidImage(image, { sizes, aspectRatio: ratio, crispness }, settings);
+} else {
+  throw new Error(`<CmsImage> for ${image.src} needs "sizes" (fluid image) or "width" (fixed-size image).`);
+}
+---
+
+<img
+  {...rest}
+  {...attributes}
+  alt={image.alt}
+  loading={priority ? 'eager' : 'lazy'}
+  decoding={priority ? undefined : 'async'}
+  fetchpriority={priority ? 'high' : undefined}
+  class:list={[className, ratio !== undefined && 'object-cover']}
+/>

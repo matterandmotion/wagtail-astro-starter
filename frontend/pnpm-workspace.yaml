@@ -1,0 +1,5 @@
+# Standalone project: Workers Builds uses frontend/ as its root directory.
+allowBuilds:
+  # Its postinstall verifies (and if needed fetches) the platform binary used
+  # for prerendering and local preview.
+  workerd: true

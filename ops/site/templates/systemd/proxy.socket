@@ -1,0 +1,15 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+[Unit]
+Description=@SITE@ backend: HTTP socket (starts the backend on demand)
+
+[Socket]
+ListenStream=@HTTP_SOCKET@
+SocketUser=@SITE@
+SocketGroup=@WEB_GROUP@
+SocketMode=0660
+# Leaves no stale socket file behind when a site is stopped or removed.
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

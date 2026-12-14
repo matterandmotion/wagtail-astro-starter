@@ -1,0 +1,43 @@
+# Rendered by ops/site/deploy.sh from the deployed release; edit the template
+# in the site repository, not this file.
+#
+# Accepts connections on the activation socket and forwards them to gunicorn.
+# Starting it pulls in the web service; when it exits after the idle timeout,
+# the web service is no longer needed and stops (StopWhenUnneeded), taking
+# the task worker with it.
+[Unit]
+Description=@SITE@ backend: socket proxy (stops the backend after @IDLE_TIMEOUT@ idle)
+Requires=site-@SITE@-web.service site-@SITE@-proxy.socket
+After=site-@SITE@-web.service site-@SITE@-proxy.socket
+
+[Service]
+Type=notify
+User=@SITE@
+Group=@SITE@
+Slice=site-@SITE@.slice
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=@IDLE_TIMEOUT@ /run/site-@SITE@/gunicorn.sock
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

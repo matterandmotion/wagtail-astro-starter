@@ -1,0 +1,133 @@
+{
+  "footer": {
+    "social": [
+      {
+        "platform": "instagram",
+        "url": "https://instagram.com/example"
+      }
+    ],
+    "text": [
+      {
+        "html": "<p>© Example Co</p>",
+        "kind": "html"
+      }
+    ]
+  },
+  "hash": "f3570e6fe41981fbf5e07a6d0b31e6c6aa08de390bb76c60a0882a994cb619b8",
+  "images": {
+    "quality": 85
+  },
+  "navigation": {
+    "footer": [
+      {
+        "children": [],
+        "external": false,
+        "href": "/media/documents/brochure.pdf",
+        "label": "Brochure"
+      }
+    ],
+    "primary": [
+      {
+        "children": [
+          {
+            "children": [],
+            "external": false,
+            "href": "/contact/",
+            "label": "Contact"
+          }
+        ],
+        "external": false,
+        "href": "/about/",
+        "label": "About"
+      },
+      {
+        "children": [],
+        "external": false,
+        "href": "/journal/",
+        "label": "Journal"
+      }
+    ]
+  },
+  "schema_version": 1,
+  "seo": {
+    "default_og_image": {
+      "alt": "The Example Co studio",
+      "focal_point": null,
+      "height": 630,
+      "id": 5,
+      "src": "/media/original_images/share-card.jpg",
+      "width": 1200
+    },
+    "indexnow_key": null,
+    "jsonld": [
+      {
+        "@id": "https://www.example.com/#organization",
+        "@type": "ProfessionalService",
+        "address": {
+          "@type": "PostalAddress",
+          "addressCountry": "US",
+          "addressLocality": "Washington",
+          "addressRegion": "DC",
+          "postalCode": "20001",
+          "streetAddress": "1 Example Plaza NW"
+        },
+        "description": "An architecture and interior design studio.",
+        "email": "hello@example.com",
+        "image": {
+          "@type": "ImageObject",
+          "contentUrl": "https://www.example.com/media/original_images/share-card.jpg",
+          "height": 630,
+          "url": "https://www.example.com/media/original_images/share-card.jpg",
+          "width": 1200
+        },
+        "name": "Example Co",
+        "sameAs": [
+          "https://instagram.com/example"
+        ],
+        "telephone": "+12025550123",
+        "url": "https://www.example.com/"
+      },
+      {
+        "@id": "https://www.example.com/#website",
+        "@type": "WebSite",
+        "description": "Example Co designs homes, workplaces and shops: architecture and interiors built to last.",
+        "inLanguage": "en",
+        "name": "Example Co",
+        "publisher": {
+          "@id": "https://www.example.com/#organization"
+        },
+        "url": "https://www.example.com/"
+      }
+    ],
+    "llms": {
+      "details": "",
+      "summary": "Example Co is an architecture and interior design studio."
+    },
+    "robots_txt": "User-agent: *\nAllow: /\n",
+    "site_name": "Example Co",
+    "twitter_site": null,
+    "verification": {
+      "bing": null,
+      "facebook": null,
+      "google": null
+    }
+  },
+  "site": {
+    "language": "en",
+    "name": "Example Co",
+    "production_url": "https://www.example.com",
+    "status": "staging"
+  },
+  "tracking": {
+    "consent": {
+      "accept_label": "Accept",
+      "enabled": false,
+      "message": "We use cookies to measure how the site is used.",
+      "policy": null,
+      "reject_label": "Decline"
+    },
+    "ga4": null,
+    "gtm": null,
+    "meta_pixel": null
+  }
+}

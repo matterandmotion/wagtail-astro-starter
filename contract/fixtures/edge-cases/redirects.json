@@ -1,0 +1,36 @@
+{
+  "hash": "06539ed762412f690b961a7af87d89c1ef914b3a24c2af3fc4d3d32efd0b29f1",
+  "items": [
+    {
+      "from": "/%C3%BCber-uns/",
+      "status": 301,
+      "to": "https://xn--bcher-kva.example/%C3%BCber"
+    },
+    {
+      "from": "/fass/",
+      "status": 301,
+      "to": "https://xn--fa-hia.example/"
+    },
+    {
+      "from": "/index.html",
+      "status": 301,
+      "to": "/"
+    },
+    {
+      "from": "/old%20page/",
+      "status": 301,
+      "to": "/edge-cases/"
+    },
+    {
+      "from": "/old-about/",
+      "status": 301,
+      "to": "/about/"
+    },
+    {
+      "from": "/partner/",
+      "status": 301,
+      "to": "http://legacy.example.org/"
+    }
+  ],
+  "schema_version": 1
+}

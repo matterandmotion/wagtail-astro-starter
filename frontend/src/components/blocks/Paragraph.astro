@@ -1,0 +1,12 @@
+---
+import type { BlockOf } from '../../lib/cms/schemas';
+import RichText from '../RichText.astro';
+
+interface Props {
+  block: BlockOf<'paragraph'>;
+}
+
+const { content } = Astro.props.block.value;
+---
+
+<RichText content={content} />

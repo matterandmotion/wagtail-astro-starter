@@ -1,0 +1,46 @@
+# Installed by ops/host/bootstrap.sh.
+[Unit]
+Description=Back up every site database (pg_dump, copied to R2)
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+# rclone is configured through RCLONE_CONFIG_* variables; this keeps it from
+# looking for a config file (backup.env may point it at one instead).
+Environment=RCLONE_CONFIG=/dev/null
+EnvironmentFile=@WS_ETC@/backup.env
+# Shares the nightly lock with the sites' snapshot verification.
+ExecStart=/usr/bin/flock @WS_LOCK_DIR@ @WS_LIB@/host/backup.sh
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/wagtail-sites
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# No RemoveIPC=: it would delete the PostgreSQL server's shared memory, which
+# belongs to the same user.

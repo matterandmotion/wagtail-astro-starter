@@ -6,7 +6,8 @@ frontend's zod schemas (`frontend/src/lib/cms/schemas.ts`) are the source of
 truth for validation. CI checks both against each other:
 
 - backend tests write real responses to `contract/fixtures/*.json`
-  (`uv run python manage.py export_contract_fixtures`);
+  (`uv run python manage.py export_contract_fixtures`), plus an
+  `edge-cases/` set seeded with every odd value the admin accepts;
 - the frontend validates every fixture with its zod schemas
   (`pnpm contract:check`).
 
@@ -24,7 +25,10 @@ Rules for changing this contract:
 
 - **Base URL:** `{CMS_URL}/api/headless/v1/`.
 - **Auth:** every endpoint except form submissions requires
-  `Authorization: Bearer {HEADLESS_BUILD_TOKEN}`. Wrong or missing token → 401.
+  `Authorization: Bearer {HEADLESS_BUILD_TOKEN}`. `preview` and `globals`
+  also accept the narrower `HEADLESS_PREVIEW_TOKEN`, which is what the
+  frontend Worker holds at runtime (as its `CMS_PREVIEW_TOKEN` secret), so
+  the Worker never has the build token. Wrong or missing token → 401.
 - **Format:** JSON, UTF-8. Responses carry `Cache-Control: no-store`.
 - **Errors:** non-2xx with body `{"error": {"code": "…", "message": "…"}}`
   (form intake adds `fields` for `invalid_data`). Codes in use:
@@ -36,7 +40,9 @@ Rules for changing this contract:
   non-2xx, timeout, malformed JSON or schema failure as a build failure (after
   retries for network errors and 5xx on GET requests).
 - **Hashes:** lowercase hex SHA-256 of the canonical JSON of the object
-  *without* its own `hash` key: `json.dumps(obj, sort_keys=True,
+  *without* its own `hash` key (for globals and redirects that includes
+  `schema_version`). The frontend only compares hashes, never recomputes
+  them: `json.dumps(obj, sort_keys=True,
   separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8.
 - **Paths:** site-relative, always start and end with `/` (home is `/`). No
   host names appear in paths, so the same build works on a staging host and on
@@ -53,7 +59,12 @@ Rules for changing this contract:
 - **Types:** Wagtail model labels, e.g. `pages.StandardPage`.
 - **Reserved top-level slugs** (the backend refuses them for children of the
   home page because the frontend owns these paths): `api`, `media`, `cdn-cgi`,
-  `_astro`, `404`, `500`.
+  `404`, `500`, and every slug starting with `_` (`_astro`, and Cloudflare's
+  `_headers` / `_redirects`).
+- **Frontend URLs** use trailing slashes like every page
+  (`trailingSlash: 'always'`): the preview route is `/api/preview/` and the
+  form endpoint is `/api/forms/{id}/`. Media URLs (`/media/…`) are files and
+  have no trailing slash.
 
 ## Endpoints
 
@@ -196,15 +207,26 @@ reason).
 }
 ```
 
-The frontend writes these to `_redirects` on every build. More than 2,000
-items fails the build (Cloudflare's static redirect limit).
+`from` is a percent-encoded site path; `to` is a site path or an external
+http(s) URL. Cloudflare applies `_redirects` even when a page exists at the
+source, so the backend applies Wagtail's "the page wins" rule itself and
+leaves out (listing them for editors in the admin): redirects whose source is
+a live page path or a path the website serves itself (reserved top-level
+paths, `/robots.txt`, `/llms.txt`, `/sitemap.xml`, `/sitemap-N.xml`,
+`/404.html`, and the IndexNow key file while live), self-loops, sources with a
+query string, targets that are not live pages or not web addresses.
+`/…/index.html` sources are allowed (Cloudflare serves pages at `/…/`). The
+redirects payload therefore also depends on the site status. The frontend writes the items to
+`_redirects` on every build and its `check:redirects` gate fails if a source
+would hide a built page or loop. More than 2,000 items fails the build
+(Cloudflare's static redirect limit).
 
 ### `GET preview?content_type=pages.standardpage&token=…`
 
 Called by the frontend's on-demand preview route
-(`/api/preview?content_type=…&token=…`, opened by Wagtail through
-wagtail-headless-preview). Returns the draft as a normal Entry; `hash` may be
-an empty string. A page that has never been saved previews with `id`
+(`/api/preview/?content_type=…&token=…`, opened by Wagtail through
+wagtail-headless-preview). Returns the draft as a normal Entry; `hash` is
+always present but may be an empty string. A page that has never been saved previews with `id`
 `page:0` (and `form.id` 0), and `first_published_at`, `last_published_at` and
 `seo.sitemap.lastmod` may be null in previews.
 
@@ -239,15 +261,23 @@ Responses:
 
 | Status | Body / error code | Consumer action |
 | --- | --- | --- |
-| `201` | `{"submission_id": "…", "status": "stored"}` | ack |
+| `201` | `{"submission_id": "…", "status": "stored", "review": null}` | ack |
+| `201` | same, with `"review"`: `"invalid_data"`, `"form_not_live"` or `"form_missing"` — stored with the raw data and flagged for editors to review | ack |
 | `200` | `{"submission_id": "…", "status": "duplicate"}` (idempotent on `submission_id`) | ack |
-| `400` | `invalid_payload`, `invalid_data` (with `fields`), `too_large` | ack, log as permanent failure |
+| `400` | `invalid_payload`, `too_large` (malformed delivery) | send to the dead-letter queue (archived + alert) |
 | `401` | `bad_signature` (bad signature or stale timestamp) | retry (clock skew or secret rotation) |
-| `404` | `form_not_found` (no such live form page) | ack, log as permanent failure |
-| `5xx` / network | — | retry |
+| `404` | (not returned by the current backend) | send to the dead-letter queue |
+| any other status, timeout, network error | — | retry |
 
-JSON values map to form input the way a browser would post them: lists are
-multiple values, `true` is `"on"`, `false`/`null` are omitted.
+A correctly signed, well-formed submission is always stored, even if the
+form changed or was unpublished after the visitor submitted it. NUL
+characters are removed before storing. A failed insert that did not store the
+submission answers `500` (retry), never "duplicate".
+
+`data` holds every field of the form: `""` when empty, `false` for an
+unchecked checkbox, `[]` for an empty multi-value field. JSON values map to
+form input the way a browser would post them: lists are multiple values,
+`true` is `"on"`, `false`/`null` are omitted.
 
 ## Entry
 
@@ -314,7 +344,9 @@ fallbacks; it renders what it gets, then applies staging rules on top.
 - The frontend merges `globals.seo.jsonld` and `entry.seo.jsonld` into one
   `<script type="application/ld+json">` with a single `@graph`, escaping `<`
   so the JSON cannot close the script tag.
-- `sitemap.include` is false for noindex pages.
+- `sitemap.include` is false for noindex pages. `sitemap.images` lists the
+  images the page shows (main image first, then images in its content), not
+  the social image.
 
 ### Image
 
@@ -346,9 +378,16 @@ and never wider than `width`.
 ```
 
 `href` is a site path for internal pages and documents (documents are
-`/media/documents/…`), or an absolute `https:`, `mailto:` or `tel:` URL.
-External links always carry a label. A link to a page that is not live is
-emitted as `null`, never as a broken link.
+`/media/documents/…`), or an absolute `https:`, `http:`, `mailto:` or `tel:`
+URL. The backend normalises what editors type (spaces and non-ASCII
+percent-encoded; host names and mailto domains converted with IDNA UTS #46
+non-transitional rules, as browsers do, so `ß` and `ς` are kept; no whitespace
+in `tel:`; ports up to 65535)
+and validates with the same rules as the frontend, so an accepted value never
+fails a build. External links always carry a label. A link to a page that is
+not live, or a stored link that is no longer valid, is emitted as `null` (or
+left out of a list), never as a broken link. Social links (`footer.social`)
+are http(s) only.
 
 ### RichText
 
@@ -366,7 +405,8 @@ segments so the frontend can render them responsively.
 ```
 
 `format` is `fullwidth`, `left` or `right`. Embeds (oEmbed) are emitted as
-`html` segments.
+`html` segments; when the provider fails and no stored copy exists, an embed
+with an http(s) URL becomes a plain link and anything else is dropped.
 
 ### Blocks (StreamField)
 
@@ -419,7 +459,12 @@ The frontend fails the build on a block type it has no component for.
 }
 ```
 
-- `form.id` is the page pk; the browser posts to `/api/forms/{id}`.
+- `form.id` is the page pk; the browser posts to `/api/forms/{id}/`.
+- `fields` has at least one field for any form page published with the
+  current backend; an empty list (older data) means no form is rendered.
+- `notification.to` addresses match the HTML5 email pattern with ASCII
+  (IDNA) domains and the local part exactly as entered; unusable stored
+  addresses are left out (and shown to editors in the admin).
 - `type` is one of Wagtail's form builder types: `singleline`, `multiline`,
   `email`, `number`, `url`, `checkbox`, `checkboxes`, `dropdown`,
   `multiselect`, `radio`, `date`, `datetime`, `hidden`.

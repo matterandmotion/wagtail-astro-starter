@@ -1,0 +1,65 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Headless Wagtail CMS for a wagtail-astro-starter site"
+requires-python = ">=3.14"
+dependencies = [
+    "django>=5.2.8,<5.3",
+    "wagtail>=7.4.5,<7.5",
+    "wagtail-headless-preview>=0.9,<0.10",
+    "django-tasks>=0.12,<0.13",
+    "django-tasks-db>=0.12,<0.13",
+    "django-storages[s3]>=1.14.6,<1.15",
+    "psycopg[binary]>=3.2,<4",
+    "gunicorn>=23",
+    # International domain names the way browsers convert them (core.links).
+    "idna>=3.7,<4",
+    "wagtail-headless-seo",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-django>=4.11",
+    "ruff>=0.15",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+# Pinned to a commit of its repository until 0.1.0 is on PyPI; then drop this
+# source and pin the release in `dependencies`, e.g.
+# "wagtail-headless-seo>=0.1,<0.2" (see docs/UPGRADING.md).
+wagtail-headless-seo = { git = "https://github.com/matterandmotion/wagtail-headless-seo", rev = "42d13a80037229e62c69fbb360b8cbb075f9657a" }
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "DJ",   # flake8-django
+    "C4",   # flake8-comprehensions
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific rules
+]
+ignore = [
+    "RUF012",  # Django and Wagtail use mutable class attributes (panels, Meta) by design
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["config", "core", "headless", "pages", "site_settings", "users"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+testpaths = ["tests"]
+addopts = "--strict-markers"
+filterwarnings = ["error::RuntimeWarning"]
