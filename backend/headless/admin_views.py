@@ -2,7 +2,6 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 from wagtail.admin.ui.components import Component
@@ -10,6 +9,7 @@ from wagtail.admin.views.generic.base import WagtailAdminTemplateMixin
 
 from .builds import builds_are_tracked, request_full_rebuild, schedule_build
 from .models import Deployment, FormIntake
+from .serializers.pages import forms_with_unusable_addresses
 from .serializers.redirects import skipped_redirects
 
 VIEW_PERMISSION = "headless.view_deployment"
@@ -67,6 +67,7 @@ class DeploymentsView(WagtailAdminTemplateMixin, TemplateView):
         context["can_edit_redirects"] = self.request.user.has_perm(
             "wagtailredirects.change_redirect"
         )
+        context["unusable_addresses"] = forms_with_unusable_addresses()
         return context
 
 
@@ -113,9 +114,7 @@ class FormReviewView(WagtailAdminTemplateMixin, TemplateView):
 def mark_reviewed(request, submission_id):
     _require(request, REVIEW_INTAKE_PERMISSION)
     intake = get_object_or_404(FormIntake.to_review(), submission_id=submission_id)
-    intake.reviewed_at = timezone.now()
-    intake.reviewed_by = request.user
-    intake.save(update_fields=["reviewed_at", "reviewed_by"])
+    intake.mark_reviewed(request.user)
     messages.success(request, "The submission is marked as reviewed.")
     return redirect("headless_form_review")
 
@@ -147,6 +146,8 @@ class WebsiteAlertsPanel(Component):
         context = super().get_context_data(parent_context)
         context["failed_deployment"] = latest_failed_deployment()
         context["can_view_deployments"] = self.user.has_perm(VIEW_PERMISSION)
+        # Leads would silently stop arriving, so every editor sees these.
+        context["unusable_addresses"] = forms_with_unusable_addresses()
         context["intakes_to_review"] = (
             FormIntake.to_review().count() if self.user.has_perm(VIEW_INTAKE_PERMISSION) else 0
         )

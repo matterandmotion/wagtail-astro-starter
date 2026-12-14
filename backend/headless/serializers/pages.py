@@ -16,6 +16,7 @@ from pages.models import ArticleIndexPage, ArticlePage, FormPage, HomePage, Stan
 
 from .blocks import stream_blocks
 from .common import image_obj, iso_date
+from .links import external_href
 from .richtext import richtext_segments
 
 logger = logging.getLogger(__name__)
@@ -23,23 +24,42 @@ logger = logging.getLogger(__name__)
 CHOICE_FIELD_TYPES = {"checkboxes", "dropdown", "multiselect", "radio"}
 
 
-def notification_recipients(to_address: str) -> list[str]:
-    """The form's notification addresses as the mailer takes them (ASCII domains).
-
-    The admin validates them (FormPage.clean); an address stored before that
-    rule existed is left out and logged rather than failing every build.
-    """
-    recipients = []
+def sort_notification_addresses(to_address: str) -> tuple[list[str], list[str]]:
+    """The form's notification addresses as the mailer takes them (ASCII domains),
+    and the addresses it cannot send to."""
+    usable, unusable = [], []
     for address in filter(None, (part.strip() for part in to_address.split(","))):
         try:
             normalised = normalise_email(address)
         except ValueError:
             normalised = ""
         if HTML5_EMAIL.match(normalised):
-            recipients.append(normalised)
+            usable.append(normalised)
         else:
-            logger.warning("Leaving out a notification address the mailer cannot use: %r", address)
-    return recipients
+            unusable.append(address)
+    return usable, unusable
+
+
+def notification_recipients(to_address: str) -> list[str]:
+    """The addresses the website emails a form's submissions to.
+
+    The admin validates them (FormPage.clean); one stored some other way is
+    left out rather than failing every build, logged, and listed for editors
+    on the dashboard (`forms_with_unusable_addresses`).
+    """
+    usable, unusable = sort_notification_addresses(to_address)
+    for address in unusable:
+        logger.warning("Leaving out a notification address the mailer cannot use: %r", address)
+    return usable
+
+
+def forms_with_unusable_addresses() -> list[tuple[FormPage, list[str]]]:
+    """Live form pages with notification addresses the website leaves out, for the admin."""
+    found = []
+    for page in FormPage.objects.live().order_by("title"):
+        if unusable := sort_notification_addresses(page.to_address)[1]:
+            found.append((page, unusable))
+    return found
 
 
 def person_obj(person) -> dict | None:
@@ -50,7 +70,7 @@ def person_obj(person) -> dict | None:
         "name": person.name,
         "role": person.role,
         "image": image_obj(person.image),
-        "url": person.url or None,
+        "url": external_href(person.url, web_only=True) if person.url else None,
     }
 
 

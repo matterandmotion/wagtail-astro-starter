@@ -37,4 +37,9 @@ The root [AGENTS.md](../AGENTS.md) applies. Specific to `backend/`:
   the database until then.
 - **The backend sends no email** (no provider). Form notifications come from
   the frontend Worker.
-- Tests run with the immediate task backend and SQLite (`config/settings/test.py`).
+- Tests run with the immediate task backend (`config/settings/test.py`) on
+  SQLite in memory, or on PostgreSQL when `TEST_DATABASE_NAME` (and the other
+  `TEST_DATABASE_*` variables) are set; CI runs both. A throwaway server:
+  `podman run -d --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18`
+  (or docker). Code must work on both: PostgreSQL rejects NUL in text, checks
+  deferred foreign keys at commit and never rolls back sequences.

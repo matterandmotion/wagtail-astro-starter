@@ -1,6 +1,6 @@
 {% load wagtailadmin_tags %}
 {# Rendered first on the dashboard, and only when there is something to act on. #}
-{% if failed_deployment or intakes_to_review %}
+{% if failed_deployment or intakes_to_review or unusable_addresses %}
     {% panel id="website-alerts" heading="Needs attention" classname="w-panel--dashboard" %}
         {% if failed_deployment %}
             {% help_block status="critical" %}
@@ -16,6 +16,24 @@
                         Please tell your site administrator.
                     {% endif %}
                 </p>
+            {% endhelp_block %}
+        {% endif %}
+        {% if unusable_addresses %}
+            {% help_block status="critical" %}
+                <p>
+                    <strong>Some form notifications cannot be sent.</strong>
+                    The website leaves out these notification addresses, so nobody there
+                    is told about new submissions:
+                </p>
+                <ul>
+                    {% for page, addresses in unusable_addresses %}
+                        <li>
+                            <a href="{% url 'wagtailadmin_pages:edit' page.pk %}">{{ page.title }}</a>:
+                            {{ addresses|join:", " }}
+                        </li>
+                    {% endfor %}
+                </ul>
+                <p>Correct the address under “To address” on each form and publish it.</p>
             {% endhelp_block %}
         {% endif %}
         {% if intakes_to_review %}

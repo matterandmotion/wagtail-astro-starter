@@ -11,7 +11,11 @@ form, so rows stored before a rule existed are normalised too.
 import re
 from urllib.parse import urlsplit, urlunsplit
 
+import idna
+
 WEB_SCHEMES = ("https://", "http://")
+# The highest port browsers accept (`new URL()` rejects more; Django's URLValidator does not).
+MAX_PORT = 65535
 
 # What browsers percent-encode in a URL (WHATWG URL Standard: C0 controls,
 # space, `"`, `<`, `>`, backtick, braces), plus DEL and every non-ASCII
@@ -26,21 +30,30 @@ def percent_encode(text: str) -> str:
 
 
 def ascii_domain(domain: str) -> str:
-    """The domain in its ASCII (IDNA) form; raises ValueError when it has none."""
+    """The domain in its ASCII form, as browsers convert it; raises ValueError when it has none.
+
+    Browsers follow UTS #46 without the transitional mapping (IDNA2008), so
+    `faß.de` becomes `xn--fa-hia.de`. Python's own "idna" codec is IDNA2003,
+    which would turn it into `fass.de`, a different domain.
+    """
     if domain.isascii():
         return domain
     try:
-        return domain.encode("idna").decode("ascii")
-    except UnicodeError as error:
+        return idna.encode(domain, uts46=True, transitional=False).decode("ascii")
+    except UnicodeError as error:  # idna.IDNAError is a UnicodeError
         raise ValueError(f"{domain!r} is not a valid domain name") from error
 
 
 def normalise_email(address: str) -> str:
-    """An email address with its domain in ASCII form (`info@xn--bcher-kva.de`)."""
+    """An email address with its domain in ASCII form (`info@xn--bcher-kva.de`).
+
+    The local part is the mailbox name and stays as typed; it is
+    percent-encoded only inside a `mailto:` link (`normalise_link_url`).
+    """
     local, at, domain = address.strip().rpartition("@")
     if not at:
-        return percent_encode(address.strip())
-    return f"{percent_encode(local)}@{ascii_domain(domain)}"
+        return address.strip()
+    return f"{local}@{ascii_domain(domain)}"
 
 
 def _ascii_netloc(netloc: str) -> str:
@@ -49,11 +62,16 @@ def _ascii_netloc(netloc: str) -> str:
     # An IPv6 literal ([2001:db8::1]) has colons of its own.
     if hostport.rfind(":") > hostport.rfind("]"):
         host, colon, port = hostport.rpartition(":")
+    if port and not (port.isascii() and port.isdigit() and int(port) <= MAX_PORT):
+        raise ValueError(f"{port!r} is not a valid port")
     return f"{userinfo}{at}{ascii_domain(host)}{colon}{port}"
 
 
 def normalise_web_url(url: str) -> str:
-    """An http(s) URL with an ASCII host and its path, query and fragment percent-encoded."""
+    """An http(s) URL with an ASCII host and its path, query and fragment percent-encoded.
+
+    Raises ValueError for a host with no ASCII form or a port browsers reject.
+    """
     parts = urlsplit(url.strip())
     return urlunsplit(
         (
@@ -71,7 +89,8 @@ def normalise_link_url(value: str) -> str:
 
     Phone numbers lose their spaces, email domains become ASCII, and anything
     else a browser would percent-encode is percent-encoded. Raises ValueError
-    for a domain that has no ASCII form. Other values are returned stripped.
+    for a domain that has no ASCII form or a port out of range. Other values
+    are returned stripped.
     """
     value = value.strip()
     if value.startswith("tel:"):
@@ -79,7 +98,9 @@ def normalise_link_url(value: str) -> str:
     if value.startswith("mailto:"):
         addresses, question_mark, query = value[7:].partition("?")
         recipients = ",".join(
-            normalise_email(address) for address in addresses.split(",") if address.strip()
+            percent_encode(normalise_email(address))
+            for address in addresses.split(",")
+            if address.strip()
         )
         return f"mailto:{recipients}{question_mark}{percent_encode(query)}"
     if value.startswith(WEB_SCHEMES):

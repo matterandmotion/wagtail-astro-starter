@@ -20,13 +20,13 @@
       "type": "pages.FormPage"
     },
     {
-      "hash": "11897912178db648888bb72564b876387bcf5f8f09475fc10126275cde281dc1",
+      "hash": "c094df1a6d249d5615ddf7fcbc6d20f1297ee1e2f609d1c1d64e79b1d0682bf8",
       "id": "page:10",
       "path": "/edge-case-form/",
       "type": "pages.FormPage"
     },
     {
-      "hash": "408d3a805432106301bf15fc4d7ba198c1968f712940302b75159c4df9482d7b",
+      "hash": "25e9b28e61b4c290b3f84617f8ea75b75c78f15f5c8d7d42fd52df38fe26a0af",
       "id": "page:9",
       "path": "/edge-cases/",
       "type": "pages.StandardPage"
@@ -56,9 +56,9 @@
       "type": "pages.FormPage"
     }
   ],
-  "full_rebuild_token": "2:0",
+  "full_rebuild_token": "1:0",
   "generated_at": "2026-12-14T10:00:00Z",
-  "globals_hash": "0baebf07cdb83fb8f2bbf25ee311fbb0814117192bd3a7dc146727c3e94edc92",
-  "redirects_hash": "940e36eb69766a439fa7696aecafd7dea73401facda5d493d3bb5c7704d1283d",
+  "globals_hash": "7b658d0dda8304f79e0cc03f770946030c96aa8a8cd583555044b153ba3cb3ee",
+  "redirects_hash": "06539ed762412f690b961a7af87d89c1ef914b3a24c2af3fc4d3d32efd0b29f1",
   "schema_version": 1
 }

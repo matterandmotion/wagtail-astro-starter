@@ -10,8 +10,8 @@ def process_dirty_snapshots():
 
 
 @task()
-def trigger_build(deployment_id: int):
-    run_deployment(deployment_id)
+def trigger_build(deployment_id: int, attempt: int = 0):
+    run_deployment(deployment_id, attempt)
 
 
 @task()

@@ -46,7 +46,7 @@ function scenario(/** @type {string} */ n, /** @type {string} */ title) {
     build(/** @type {BuildResult} */ build) {
       entry.seconds.push(build.seconds);
       const shown = build.lines.filter((line) =>
-        /\[build\] (full|incremental|failed|retrying|  -)|\[cms-pages\] pages|├─ \S*\/index\.html|^\s*[✓✗] check:/.test(line),
+        /\[build\] (full|incremental|failed|retrying|WARNING|  -)|\[cms-pages\] pages|├─ \S*\/index\.html|^\s*[✓✗] check:/.test(line),
       );
       for (const line of shown) console.log(`    | ${line.replace(/^\d\d:\d\d:\d\d /, '').trim()}`);
     },
@@ -289,6 +289,27 @@ try {
     );
   }
 
+  {
+    // The same rule for files: the website's own robots.txt wins, while an old
+    // /index.html address is free (Cloudflare serves the home page at /).
+    const s = scenario('10c', 'Add redirects from /robots.txt and /index.html');
+    await backend.cms(['redirect', '/robots.txt', '/journal/']);
+    await backend.cms(['redirect', '/index.html', '/']);
+    const result = await build();
+    s.build(result);
+    const redirects = (await frontend.read('_redirects')) ?? '';
+    const { skipped } = await backend.cms(['skipped-redirects']);
+    s.check('exit code 0', result.code === 0, result.failure);
+    s.check('/index.html is redirected', redirects.includes('/index.html / 301'), redirects);
+    s.check('/robots.txt is left out of _redirects', !/^\/robots\.txt /m.test(redirects), redirects);
+    s.check('check:redirects passed', result.gates['check:redirects'] === true, result.gates);
+    s.check(
+      'the admin lists /robots.txt with the reason',
+      skipped.some((/** @type {{ old_path: string, reason: string }} */ row) => row.old_path === '/robots.txt' && row.reason.includes('The website itself uses this address')),
+      skipped,
+    );
+  }
+
   // ---- 11 ---------------------------------------------------------------------
   {
     const s = scenario('11', 'Backend stopped');
@@ -312,18 +333,13 @@ try {
     const before = hookCalls();
     const live = await backend.cms(['go-live']);
     s.check('going live requests an immediate build (1 deploy hook call)', hookCalls() - before === 1, hookCalls() - before);
-    const digest = await frontend.outputDigest();
-    const refused = await build();
-    s.build(refused);
-    s.check(
-      'a live site with a form and no FORMS_ALERT_EMAIL fails the build, before Astro runs',
-      refused.code !== 0 && /FORMS_ALERT_EMAIL in cloudflare\.config\.ts is empty/.test(refused.failure ?? '') && refused.mode === null,
-      refused.failure,
-    );
-    s.check('previous output intact', (await frontend.outputDigest()) === digest);
-    await frontend.setFormsAlertEmail('alerts@example.com');
     const result = await build();
     s.build(result);
+    s.check(
+      'a site with a form and no FORMS_ALERT_EMAIL builds, with a warning',
+      result.lines.some((line) => /\[build\] WARNING: .*FORMS_ALERT_EMAIL in cloudflare\.config\.ts is empty/.test(line)),
+      result.lines.filter((line) => line.includes('WARNING')),
+    );
     const robots = (await frontend.read('robots.txt')) ?? '';
     const headers = (await frontend.read('_headers')) ?? '';
     const pages = await frontend.syncedPages();

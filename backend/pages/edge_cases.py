@@ -32,6 +32,11 @@ EDGE_CASE_LINKS = [
     ("International domain", "https://bücher.example/straße"),
     ("International email", "mailto:info@bücher.example"),
     ("Plain http", "http://legacy.example.org/"),
+    # Browsers keep ß and final sigma (xn--fa-hia, xn--3xa), unlike IDNA2003.
+    ("Sharp s domain", "https://faß.example/"),
+    ("Final sigma domain", "https://ς.example/"),
+    ("Email with braces", "mailto:{ops}@faß.example"),
+    ("Highest port", "https://example.com:65535/"),
 ]
 
 
@@ -87,7 +92,7 @@ def _form_page(home: Page) -> FormPage:
     page = FormPage(
         title="Edge case form",
         slug="edge-case-form",
-        to_address="info@bücher.example, hello@example.com",
+        to_address="info@bücher.example, hello@example.com, {ops}@faß.example",
         subject="",
     )
     page.form_fields = [
@@ -121,9 +126,13 @@ def _settings() -> None:
     footer = FooterSettings.load()
     profile = {"platform": "x", "url": "http://social.example.org/example"}
     SocialLinkBlock().clean(SocialLinkBlock().to_python(profile))
+    # The frontend parses social links with `new URL()`.
+    international = {"platform": "instagram", "url": "https://faß.example:65535/example"}
+    SocialLinkBlock().clean(SocialLinkBlock().to_python(international))
     footer.social = [
         *footer.social.raw_data,
         {"type": "profile", "id": _block_id(131), "value": profile},
+        {"type": "profile", "id": _block_id(133), "value": international},
         # Legacy: URLBlock used to accept ftp addresses. Left out.
         {
             "type": "profile",
@@ -139,8 +148,12 @@ def _redirects(edge_cases: StandardPage) -> None:
     _redirect(old_path="/old page", redirect_page=edge_cases.pk)
     _redirect(old_path="/über-uns", redirect_link="https://bücher.example/über")
     _redirect(old_path="/partner", redirect_link="http://legacy.example.org/")
+    _redirect(old_path="/fass", redirect_link="https://faß.example/")
+    # An old file address of the home page: Cloudflare serves the page at / only.
+    _redirect(old_path="/index.html", redirect_page=edge_cases.get_parent().pk)
     # Left out, and listed on the Deployments page:
     _redirect(old_path="/edge-cases", redirect_link="https://example.com/")  # a page wins
+    _redirect(old_path="/robots.txt", redirect_link="https://example.com/")  # the website's
     _redirect(old_path="/search?q=old", redirect_page=edge_cases.pk)  # query string
     _redirect(old_path="/files", redirect_link="ftp://files.example.org/")  # not a web address
 

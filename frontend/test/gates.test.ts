@@ -87,14 +87,35 @@ describe('check:redirects', () => {
     await put(assetsDir, 'about/index.html', page());
     await put(assetsDir, 'über-uns/index.html', page());
     await put(assetsDir, 'robots.txt', '');
-    await put(assetsDir, '_redirects', '/about/ /team/ 301\n/%C3%BCber-uns/ /about/ 301\n/robots.txt /about/ 302\n/about /x/ 301\n');
+    await put(assetsDir, '404.html', page());
+    await put(assetsDir, '_redirects', '/about/ /team/ 301\n/%C3%BCber-uns/ /about/ 301\n/robots.txt /about/ 302\n/about /x/ 301\n/404/ /x/ 301\n');
     const { errors } = await checkRedirects({ assetsDir });
     expect(errors).toEqual([
       '_redirects line 1 (/about/ /team/ 301): hides /about/index.html; a built page always wins over a redirect',
       '_redirects line 2 (/%C3%BCber-uns/ /about/ 301): hides /über-uns/index.html; a built page always wins over a redirect',
       '_redirects line 3 (/robots.txt /about/ 302): hides /robots.txt; a built page always wins over a redirect',
       '_redirects line 4 (/about /x/ 301): hides /about/index.html; a built page always wins over a redirect',
+      '_redirects line 5 (/404/ /x/ 301): hides /404.html; a built page always wins over a redirect',
     ]);
+  });
+
+  it('accepts old index.html addresses, which Cloudflare does not serve pages at', async () => {
+    await put(assetsDir, 'index.html', page());
+    await put(assetsDir, 'about/index.html', page());
+    await put(assetsDir, '_redirects', '/index.html / 301\n/about/index.html /about/ 301\n');
+    expect((await checkRedirects({ assetsDir })).errors).toEqual([]);
+  });
+
+  it('only warns about a redirect hiding a file from public/, which the backend cannot know', async () => {
+    const publicDir = join(root, 'public');
+    await put(publicDir, 'favicon.svg', '<svg/>');
+    await put(assetsDir, 'favicon.svg', '<svg/>');
+    await put(assetsDir, '_redirects', '/favicon.svg /media/logo.svg 301\n');
+    const result = await checkRedirects({ assetsDir, publicDir });
+    expect(result.errors).toEqual([]);
+    expect(result.notes).toContain(
+      'warning: _redirects line 1 (/favicon.svg /media/logo.svg 301) hides /favicon.svg from public/; rename the file or delete the redirect in Wagtail',
+    );
   });
 
   it('fails loops and malformed lines', async () => {

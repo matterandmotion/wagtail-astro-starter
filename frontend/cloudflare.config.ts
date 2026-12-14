@@ -9,8 +9,8 @@ const SITE = 'wagtail-astro-starter';
 // to Cloudflare Email Service.
 const FORMS_FROM_EMAIL = 'forms@example.com';
 // Where to report form submissions that could not be stored in the CMS.
-// Required once the site is live and has a form: the build fails without it
-// (scripts/build.mjs). Empty on staging logs a warning on every build.
+// While it is empty and the site has a form page, every build logs a warning
+// (scripts/build.mjs); such submissions are then only kept in R2.
 export const FORMS_ALERT_EMAIL: string = '';
 // ---------------------------------------------------------------------------
 

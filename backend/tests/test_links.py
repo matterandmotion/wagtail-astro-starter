@@ -4,9 +4,15 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.links import normalise_link_url, percent_encode
-from core.validators import validate_deliverable_email, validate_link_url
+from core.validators import (
+    validate_deliverable_email,
+    validate_https_url,
+    validate_link_url,
+    validate_web_url,
+)
 from headless.serializers.links import external_href, link_obj
-from headless.serializers.pages import notification_recipients
+from headless.serializers.pages import notification_recipients, person_obj
+from pages.models import Person
 from site_settings.blocks import SocialLinkBlock
 
 
@@ -20,6 +26,13 @@ from site_settings.blocks import SocialLinkBlock
         ("mailto:a@example.com, b@example.com", "mailto:a@example.com,b@example.com"),
         ("https://example.com/a page/?q=a b#c d", "https://example.com/a%20page/?q=a%20b#c%20d"),
         ("https://bücher.de/straße", "https://xn--bcher-kva.de/stra%C3%9Fe"),
+        # UTS #46 as browsers apply it: sharp s and final sigma are kept, not mapped.
+        ("https://faß.de/", "https://xn--fa-hia.de/"),
+        ("https://ς.example/", "https://xn--3xa.example/"),
+        ("mailto:info@faß.de", "mailto:info@xn--fa-hia.de"),
+        # In a mailto: URI the local part is percent-encoded (RFC 6068).
+        ("mailto:{ops}@example.com", "mailto:%7Bops%7D@example.com"),
+        ("https://example.com:65535/", "https://example.com:65535/"),
         ("https://example.com:8443/%20already", "https://example.com:8443/%20already"),
         ("http://[2001:db8::1]:8080/", "http://[2001:db8::1]:8080/"),
         ("  https://example.com/  ", "https://example.com/"),
@@ -62,6 +75,11 @@ def test_links_the_admin_accepts(value):
         "mailto:user@[192.0.2.1]",
         "https://exa mple.com/",
         "https://exa_mple.com/",
+        # Django accepts five-digit ports; browsers stop at 65535.
+        "https://example.com:65536/",
+        "https://example.com:99999/",
+        # No IDNA2008 form (a joiner where it is not allowed).
+        "https://a\u200db.example/",
         "ftp://example.com/",
         "https://",
         "javascript:alert(1)",
@@ -80,6 +98,8 @@ def test_links_the_admin_rejects(value):
         ("a!b@example.com", True),
         ("user@localhost", True),
         ("user@[127.0.0.1]", False),
+        ("{ops}@example.com", True),
+        ("info@faß.de", True),
     ],
 )
 def test_deliverable_email(address, valid):
@@ -112,3 +132,31 @@ class TestSerializedLinks:
         recipients = notification_recipients("info@bücher.de, , user@[127.0.0.1]")
         assert recipients == ["info@xn--bcher-kva.de"]
         assert "Leaving out a notification address" in caplog.text
+
+    def test_notification_recipients_keep_their_mailbox(self):
+        # Not fass.de (another domain), and the local part is not percent-encoded.
+        recipients = notification_recipients("{ops}@faß.de, Info@Example.com")
+        assert recipients == ["{ops}@xn--fa-hia.de", "Info@Example.com"]
+
+    @pytest.mark.parametrize(
+        ("value", "valid"),
+        [
+            ("https://example.com:65535/me", True),
+            ("https://faß.example/me", True),
+            ("https://example.com:65536/me", False),
+            ("https://a\u200db.example/me", False),
+        ],
+    )
+    def test_web_addresses_follow_browser_rules(self, value, valid):
+        if valid:
+            validate_https_url(value)
+            validate_web_url(value)
+        else:
+            with pytest.raises(ValidationError):
+                validate_https_url(value)
+            with pytest.raises(ValidationError):
+                validate_web_url(value)
+
+    def test_person_links_are_normalised(self):
+        person = Person(name="Nadia", url="https://faß.example:8443/me")
+        assert person_obj(person)["url"] == "https://xn--fa-hia.example:8443/me"

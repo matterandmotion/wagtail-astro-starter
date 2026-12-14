@@ -493,7 +493,8 @@
             "subject": "New submission: Edge case form",
             "to": [
               "info@xn--bcher-kva.example",
-              "hello@example.com"
+              "hello@example.com",
+              "{ops}@xn--fa-hia.example"
             ]
           },
           "submit_label": "Send"
@@ -502,7 +503,7 @@
         "thank_you": []
       },
       "first_published_at": "2026-12-12T09:00:00Z",
-      "hash": "11897912178db648888bb72564b876387bcf5f8f09475fc10126275cde281dc1",
+      "hash": "c094df1a6d249d5615ddf7fcbc6d20f1297ee1e2f609d1c1d64e79b1d0682bf8",
       "id": "page:10",
       "last_published_at": "2026-12-12T09:00:00Z",
       "locale": "en",
@@ -669,6 +670,58 @@
             }
           },
           {
+            "id": "00000000-0000-4000-8000-000000000107",
+            "type": "call_to_action",
+            "value": {
+              "heading": "Sharp s domain",
+              "link": {
+                "external": true,
+                "href": "https://xn--fa-hia.example/",
+                "label": "Sharp s domain"
+              },
+              "text": ""
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000108",
+            "type": "call_to_action",
+            "value": {
+              "heading": "Final sigma domain",
+              "link": {
+                "external": true,
+                "href": "https://xn--3xa.example/",
+                "label": "Final sigma domain"
+              },
+              "text": ""
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000109",
+            "type": "call_to_action",
+            "value": {
+              "heading": "Email with braces",
+              "link": {
+                "external": true,
+                "href": "mailto:%7Bops%7D@xn--fa-hia.example",
+                "label": "Email with braces"
+              },
+              "text": ""
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000110",
+            "type": "call_to_action",
+            "value": {
+              "heading": "Highest port",
+              "link": {
+                "external": true,
+                "href": "https://example.com:65535/",
+                "label": "Highest port"
+              },
+              "text": ""
+            }
+          },
+          {
             "id": "00000000-0000-4000-8000-000000000120",
             "type": "call_to_action",
             "value": {
@@ -681,7 +734,7 @@
         "intro": "Links in every form the admin accepts."
       },
       "first_published_at": "2026-12-11T09:00:00Z",
-      "hash": "408d3a805432106301bf15fc4d7ba198c1968f712940302b75159c4df9482d7b",
+      "hash": "25e9b28e61b4c290b3f84617f8ea75b75c78f15f5c8d7d42fd52df38fe26a0af",
       "id": "page:9",
       "last_published_at": "2026-12-11T09:00:00Z",
       "locale": "en",

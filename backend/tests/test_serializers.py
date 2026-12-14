@@ -5,10 +5,12 @@ import json
 import pytest
 from django.core.files.base import ContentFile
 from django.utils import timezone
+from django.utils.html import escape
 from wagtail.contrib.redirects.models import Redirect
 from wagtail.documents import get_document_model
 from wagtail.embeds.exceptions import EmbedNotFoundException
 from wagtail.embeds.models import Embed
+from wagtail_headless_seo.models import SiteStatus, SiteStatusSettings
 
 from headless.hashing import canonical_json, content_hash
 from headless.serializers.common import focal_point
@@ -155,6 +157,15 @@ class TestRichText:
             "https://video.example.com/1?a=1&amp;b=2</a></p>"
         )
         assert "linking to it instead" in caplog.text
+
+    @pytest.mark.parametrize(
+        "url", ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,<b>x</b>"]
+    )
+    def test_an_embed_that_is_not_a_web_address_is_never_linked(self, finder, url):
+        # Draftail stores the pasted URL unchecked, and the frontend outputs rich text as HTML.
+        finder.fail = True
+        html = f'<p>Watch</p><embed embedtype="media" url="{escape(url)}"/>'
+        assert richtext_segments(html) == [{"kind": "html", "html": "<p>Watch</p>"}]
 
     def test_empty_rich_text(self):
         assert richtext_segments("") == []
@@ -432,6 +443,50 @@ class TestRedirects:
         assert serialize_redirects()["items"] == []
         [skipped] = skipped_redirects()
         assert skipped.reason.startswith("A live page has this address")
+
+    @pytest.mark.parametrize(
+        "old_path",
+        [
+            "/robots.txt",
+            "/sitemap.xml",
+            "/sitemap-3.xml",
+            "/llms.txt",
+            "/404.html",
+            "/404",
+            "/api/forms/7",
+            "/media/documents/old.pdf",
+            "/_astro/app.js",
+            "/cdn-cgi/image/x",
+        ],
+    )
+    def test_addresses_the_website_serves_win_over_a_redirect(self, home, old_path):
+        # check:redirects fails the build on these, so the admin must not publish them.
+        about = standard_page(home, "About")
+        Redirect.objects.create(old_path=old_path, redirect_page=about)
+        assert serialize_redirects()["items"] == []
+        [skipped] = skipped_redirects()
+        assert skipped.reason.startswith("The website itself uses this address")
+
+    def test_the_indexnow_key_file_wins_once_the_site_is_live(self, home):
+        about = standard_page(home, "About")
+        status = SiteStatusSettings.objects.get()
+        status.status = SiteStatus.LIVE
+        status.save()  # generates the key
+        Redirect.objects.create(old_path=f"/{status.indexnow_key}.txt", redirect_page=about)
+        Redirect.objects.create(old_path="/other-key.txt", redirect_page=about)
+        assert serialize_redirects()["items"] == [
+            {"from": "/other-key.txt", "to": "/about/", "status": 301}
+        ]
+
+    def test_old_index_html_addresses_are_redirected(self, home):
+        # Cloudflare serves a page at /about/ only; /about/index.html is free for a redirect.
+        about = standard_page(home, "About")
+        Redirect.objects.create(old_path="/index.html", redirect_page=home)
+        Redirect.objects.create(old_path="/about/index.html", redirect_page=about)
+        assert serialize_redirects()["items"] == [
+            {"from": "/about/index.html", "to": "/about/", "status": 301},
+            {"from": "/index.html", "to": "/", "status": 301},
+        ]
 
     def test_redirects_to_themselves_are_left_out(self, home):
         # A page route (RoutablePageMixin) is not a page address of its own.

@@ -1,10 +1,10 @@
 // @ts-check
 // `pnpm build`: the production build. Chooses a full or incremental Astro
 // build, runs it, runs the gates, and only then records the build as good.
-// An incremental build that fails once the content has synced (a stale
-// cache, an Astro bug) is retried once as a full build. If that fails too,
-// or the content could not be fetched, the previous output is put back and
-// the next build is a full one.
+// An incremental `astro build` that exits with an error once the content has
+// synced (a stale cache, an Astro bug) is retried once as a full build; a
+// failed gate (a content problem) or a stop request is not. If the build
+// fails, the previous output is put back and the next build is a full one.
 //
 // Workers Builds (root directory: frontend/):
 //   build command:  pnpm run build
@@ -18,7 +18,7 @@ import { cmsOptionsFromEnv, createCmsClient } from '../src/lib/cms/client.ts';
 import { runGates } from './gates/index.mjs';
 import { decideBuild, nextState } from './lib/build-decision.mjs';
 import { computeFingerprint } from './lib/fingerprint.mjs';
-import { checkFormsAlert } from './lib/forms-alert.mjs';
+import { formsAlertWarning } from './lib/forms-alert.mjs';
 import { CACHE_DIR, OUTPUT_DIR, ROOT, SYNC_FACTS_DIR } from './lib/paths.mjs';
 
 const STATE_FILE = join(CACHE_DIR, 'build-state.json');
@@ -44,33 +44,53 @@ async function writeState(/** @type {unknown} */ state) {
   await rename(`${STATE_FILE}.tmp`, STATE_FILE);
 }
 
-/** Runs `astro build`; resolves with its exit code. */
+/** Set once Ctrl+C or SIGTERM arrives: the build stops instead of retrying. */
+let stopRequested = false;
+
+/**
+ * Runs `astro build`; resolves with how it ended: an exit code, or the
+ * signal that stopped it.
+ * @returns {Promise<{ code: number | null, signal: NodeJS.Signals | null }>}
+ */
 function astroBuild(/** @type {boolean} */ force) {
   const args = [join(ROOT, 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build', ...(force ? ['--force'] : [])];
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, { cwd: ROOT, stdio: 'inherit' });
     // On Ctrl+C or SIGTERM, stop Astro but stay alive to put the previous output back.
-    const forward = (/** @type {NodeJS.Signals} */ signal) => child.kill(signal);
+    const forward = (/** @type {NodeJS.Signals} */ signal) => {
+      stopRequested = true;
+      child.kill(signal);
+    };
     process.on('SIGINT', forward);
     process.on('SIGTERM', forward);
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       process.off('SIGINT', forward);
       process.off('SIGTERM', forward);
-      resolve(code ?? 1);
+      resolve({ code, signal });
     });
   });
 }
 
 /**
- * One `astro build` and the gates. The sync facts are removed first, so
- * afterwards they show whether this attempt's content sync completed.
- * @returns {Promise<{ passed: boolean, code: number, synced: boolean }>}
+ * One `astro build` and, if it succeeded, the gates. The sync facts are
+ * removed first, so afterwards they show whether this attempt's content
+ * sync completed.
+ * @returns {Promise<{ passed: boolean, failure: string, retryable: boolean }>}
  */
 async function attempt(/** @type {boolean} */ force) {
   await rm(SYNC_FACTS_DIR, { recursive: true, force: true });
-  const code = await astroBuild(force);
-  const passed = code === 0 && (await runGates());
-  return { passed, code, synced: SYNC_FACTS.every((file) => existsSync(file)) };
+  const { code, signal } = await astroBuild(force);
+  if (code === 0) {
+    const passed = await runGates();
+    return { passed, failure: passed ? '' : 'A gate failed', retryable: false };
+  }
+  if (signal !== null || stopRequested) {
+    return { passed: false, failure: `astro build was stopped (${signal ?? 'stop requested'})`, retryable: false };
+  }
+  // Only a failure after the content synced can be the incremental cache;
+  // without the content there was nothing to build from.
+  const synced = SYNC_FACTS.every((file) => existsSync(file));
+  return { passed: false, failure: `astro build exited with ${code}`, retryable: synced };
 }
 
 async function main() {
@@ -86,13 +106,11 @@ async function main() {
   const manifest = await cms.manifest();
 
   const { FORMS_ALERT_EMAIL } = await import('../cloudflare.config.ts');
-  const alert = checkFormsAlert({
+  const alertWarning = formsAlertWarning({
     alertEmail: FORMS_ALERT_EMAIL,
-    status: (await cms.globals()).site.status,
     formPages: manifest.entries.filter((entry) => entry.type === 'pages.FormPage').length,
   });
-  if (alert.level === 'error') throw new Error(`${alert.message}. Set it before building the live site.`);
-  if (alert.level === 'warning') log(`warning: ${alert.message}; set it before going live`);
+  if (alertWarning) console.warn(`[build] WARNING: ${alertWarning}. Set it and push.`);
 
   const state = await readState();
   const fingerprint = await computeFingerprint();
@@ -115,10 +133,12 @@ async function main() {
 
   let mode = decision.mode;
   let result = await attempt(mode === 'full');
-  // Content problems would fail a full build the same way; anything after a
-  // completed sync may be the incremental cache, which --force bypasses.
-  if (!result.passed && mode === 'incremental' && result.synced) {
-    log('retrying as a full build: the incremental build failed after the content synced');
+  // A stale incremental cache or an Astro bug can make `astro build` fail
+  // after the content synced, and --force bypasses the cache. A gate failure
+  // is a content problem a full build would repeat, at the cost of a second
+  // build against Workers Builds' 20-minute limit.
+  if (!result.passed && result.retryable && mode === 'incremental') {
+    log(`retrying as a full build: ${result.failure} after the content synced`);
     await rm(OUTPUT_DIR, { recursive: true, force: true });
     mode = 'full';
     result = await attempt(true);
@@ -127,8 +147,7 @@ async function main() {
     await rm(OUTPUT_DIR, { recursive: true, force: true });
     if (hadOutput) await rename(BACKUP_DIR, OUTPUT_DIR);
     const kept = hadOutput ? 'the previous output was restored' : 'there was no previous output';
-    const reason = result.code === 0 ? 'A gate failed' : `astro build exited with ${result.code}`;
-    throw new Error(`${reason}; ${kept}. The next build will be a full build.`);
+    throw new Error(`${result.failure}; ${kept}. The next build will be a full build.`);
   }
 
   await rm(BACKUP_DIR, { recursive: true, force: true });

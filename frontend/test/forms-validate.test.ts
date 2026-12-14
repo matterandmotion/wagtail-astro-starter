@@ -148,6 +148,12 @@ describe('validateSubmission', () => {
     expect(check('singleline', ['a', 'b'])).toEqual(invalid(MESSAGES.single));
   });
 
+  it('rejects NUL characters, as Django does', () => {
+    expect(check('multiline', 'a\u0000b')).toEqual(invalid(MESSAGES.nul));
+    expect(check('checkboxes', ['A', 'B\u0000'], { choices: ['A', 'B'] })).toEqual(invalid(MESSAGES.nul));
+    expect(check('checkbox', '\u0000')).toEqual(invalid(MESSAGES.nul));
+  });
+
   it('keeps only defined fields and reports every invalid one', () => {
     const fields = [field('singleline', { name: 'name', required: true }), field('email', { name: 'email', required: true })];
     expect(validateSubmission(fields, input({ name: 'Ada', email: 'ada@example.com', extra: 'x' }))).toEqual({

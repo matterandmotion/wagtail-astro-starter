@@ -25,8 +25,11 @@ from datetime import datetime
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.db import IntegrityError, transaction
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from django.utils.datastructures import MultiValueDict
 from django.views.decorators.csrf import csrf_exempt
+from wagtail.contrib.forms.models import FormSubmission
 
 from pages.models import FormPage
 
@@ -84,7 +87,22 @@ def _parse_payload(body: bytes):
     data = payload["data"]
     if not isinstance(data, dict) or not all(map(_is_field_value, data.values())):
         raise ValueError("data must map field names to field values")
-    return submission_id, submitted_at, data
+    return submission_id, submitted_at, _without_nul(data)
+
+
+def _without_nul(value):
+    """Drop NUL characters, which PostgreSQL cannot store in text or JSON.
+
+    The Worker refuses them as Django's forms do, so they can only come from
+    a client that bypassed it; the rest of the submission is kept.
+    """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    return value
 
 
 def _is_field_value(value) -> bool:
@@ -108,15 +126,20 @@ def form_submission(request, page_id: int):
     except ValueError, KeyError, TypeError:
         return error_response(400, "invalid_payload", "The submission payload is malformed.")
 
-    if FormIntake.objects.filter(submission_id=submission_id).exists():
-        return json_response({"submission_id": str(submission_id), "status": "duplicate"})
+    duplicate = {"submission_id": str(submission_id), "status": "duplicate"}
+    if _already_stored(submission_id):
+        return json_response(duplicate)
 
     try:
         with transaction.atomic():
             intake = _store(submission_id, submitted_at, data, page_id)
     except IntegrityError:
-        # A concurrent delivery of the same submission won the race.
-        return json_response({"submission_id": str(submission_id), "status": "duplicate"})
+        # A concurrent delivery of the same submission won the race. Anything
+        # else (the form page deleted meanwhile, which PostgreSQL reports at
+        # commit) is an error, so the consumer delivers it again later.
+        if _already_stored(submission_id):
+            return json_response(duplicate)
+        raise
 
     return json_response(
         {
@@ -126,6 +149,10 @@ def form_submission(request, page_id: int):
         },
         status=201,
     )
+
+
+def _already_stored(submission_id) -> bool:
+    return FormIntake.objects.filter(submission_id=submission_id).exists()
 
 
 def _store(submission_id, submitted_at, data: dict, page_id: int) -> FormIntake:
@@ -162,3 +189,9 @@ def _store(submission_id, submitted_at, data: dict, page_id: int) -> FormIntake:
     intake.form_submission = submission
     intake.save(update_fields=["form_submission"])
     return intake
+
+
+@receiver(pre_delete, sender=FormSubmission, dispatch_uid="headless_forget_submission_data")
+def forget_submission_data(sender, instance, **kwargs):
+    # Before the delete, while the intake still links to the submission.
+    FormIntake.forget_submission_data(instance.pk)

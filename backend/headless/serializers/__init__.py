@@ -2,6 +2,6 @@
 
 # Bump when serialized output changes for unchanged content, so the frontend
 # runs a full rebuild instead of trusting its incremental cache.
-SERIALIZER_VERSION = 2
+SERIALIZER_VERSION = 1
 
 SCHEMA_VERSION = 1

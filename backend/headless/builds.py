@@ -8,7 +8,8 @@ with Workers CI Read.
 
 A failed hook call (Cloudflare's rate limit of 10 calls a minute, a network
 blip) is retried after `TRIGGER_RETRY_DELAYS`; only when every attempt has
-failed does the deployment end as "Could not trigger".
+failed does the deployment end as "Could not trigger". A newer deployment
+that triggers meanwhile includes the waiting one's changes and replaces it.
 
 Once a build is triggered, a `sync_deployment` task checks it every
 `FOLLOW_INTERVAL` until it finishes. The task queue keeps those checks while
@@ -102,7 +103,10 @@ def request_full_rebuild(*, reason: str = "Full rebuild requested", user=None) -
         return schedule_build(reason=reason, full_rebuild=True, user=user, immediate=True)
 
 
-def _enqueue_trigger(deployment_id: int, *, delayed: bool, delay: timedelta | None = None) -> None:
+def _enqueue_trigger(
+    deployment_id: int, *, delayed: bool, delay: timedelta | None = None, attempt: int = 0
+) -> None:
+    """Queue the hook call that follows `attempt` earlier ones (0 for the first call)."""
     from .tasks import trigger_build
 
     task = trigger_build
@@ -110,7 +114,7 @@ def _enqueue_trigger(deployment_id: int, *, delayed: bool, delay: timedelta | No
     if delayed and task.get_backend().supports_defer:
         delay = delay if delay is not None else timedelta(seconds=settings.BUILD_DEBOUNCE_SECONDS)
         task = task.using(run_after=timezone.now() + delay)
-    task.enqueue(deployment_id)
+    task.enqueue(deployment_id, attempt)
 
 
 def _finish(deployment: Deployment, status: str, message: str = "") -> None:
@@ -120,15 +124,23 @@ def _finish(deployment: Deployment, status: str, message: str = "") -> None:
     deployment.save(update_fields=["status", "message", "finished_at"])
 
 
-def run_deployment(deployment_id: int) -> None:
-    """Bring snapshots up to date, then call the deploy hook (body of the trigger task)."""
+def run_deployment(deployment_id: int, attempt: int = 0) -> None:
+    """Bring snapshots up to date, then call the deploy hook (body of the trigger task).
+
+    `attempt` is the number of hook calls made before the one this task is
+    for. A scheduled deployment has made none; one waiting to retry is claimed
+    only by the task queued for its next call, so a stale task (the debounced
+    one after "Rebuild now", say) cannot cut the retry delay short.
+    """
     from .snapshots import drain, take_changed_paths
 
     claimed = Deployment.objects.filter(
-        pk=deployment_id, status__in=(Status.SCHEDULED, Status.RETRYING)
+        pk=deployment_id,
+        status=Status.RETRYING if attempt else Status.SCHEDULED,
+        trigger_attempts=attempt,
     ).update(status=Status.TRIGGERING, triggered_at=timezone.now())
     if not claimed:
-        return  # already triggered by an earlier task for the same deployment
+        return  # handled by another task for the same deployment
     deployment = Deployment.objects.get(pk=deployment_id)
 
     try:
@@ -138,9 +150,13 @@ def run_deployment(deployment_id: int) -> None:
         _finish(deployment, Status.ERROR, f"Content snapshots could not be updated: {error}")
         raise
     # Everything recorded so far is in the content this build will fetch (a
-    # retry keeps the paths its earlier attempts took).
-    deployment.changed_paths = sorted({*deployment.changed_paths, *take_changed_paths()})
-    deployment.save(update_fields=["changed_paths"])
+    # retry keeps the paths its earlier attempts took), including the changes
+    # of older deployments still waiting to retry, which this one replaces.
+    superseded_paths = _supersede_retries(deployment)
+    deployment.changed_paths = sorted(
+        {*deployment.changed_paths, *superseded_paths, *take_changed_paths()}
+    )
+    deployment.save(update_fields=["changed_paths", "full_rebuild"])
 
     hook_url = settings.CLOUDFLARE_DEPLOY_HOOK_URL
     if not hook_url:
@@ -171,6 +187,26 @@ def run_deployment(deployment_id: int) -> None:
     _follow_later(deployment)
 
 
+def _supersede_retries(deployment: Deployment) -> set[str]:
+    """End older deployments waiting to retry: this build includes their changes.
+
+    Returns their changed paths, for IndexNow once this build succeeds; a full
+    rebuild they asked for carries over to this deployment.
+    """
+    paths: set[str] = set()
+    for older in Deployment.objects.filter(status=Status.RETRYING, pk__lt=deployment.pk):
+        # Conditional, in case its retry task claims it at this moment.
+        superseded = Deployment.objects.filter(pk=older.pk, status=Status.RETRYING).update(
+            status=Status.SUPERSEDED,
+            message=f"Included in a newer deployment (#{deployment.pk}).",
+            finished_at=timezone.now(),
+        )
+        if superseded:
+            paths.update(older.changed_paths)
+            deployment.full_rebuild = deployment.full_rebuild or older.full_rebuild
+    return paths
+
+
 def _hook_call_failed(deployment: Deployment, error: Exception) -> None:
     """Retry the hook call later, or give up once every attempt has failed."""
     # The hook URL is a credential; log the failure without it.
@@ -195,7 +231,7 @@ def _hook_call_failed(deployment: Deployment, error: Exception) -> None:
         f"{int(delay.total_seconds() // 60)} min."
     )
     deployment.save(update_fields=["status", "message"])
-    _enqueue_trigger(deployment.pk, delayed=True, delay=delay)
+    _enqueue_trigger(deployment.pk, delayed=True, delay=delay, attempt=attempts)
 
 
 def after_successful_deploy(deployment: Deployment) -> None:

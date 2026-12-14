@@ -6,19 +6,33 @@ is a live page would hide that page (or loop, when the redirect points back at
 it). Such redirects are left out here, as Wagtail would ignore them, and
 listed in the admin (`skipped_redirects()`, shown on the Deployments page)
 with the other redirects the website cannot use.
+
+The same goes for addresses the website itself serves: the paths it reserves
+(`/api/`, `/media/`, `/_astro/`, ...) and the files it builds from the content
+(robots.txt, the sitemaps, llms.txt, the error page, the IndexNow key file).
+The frontend's `check:redirects` gate fails the build on exactly these, so
+the admin never accepts a redirect that would block builds. An old
+`/about/index.html` address is fine: Cloudflare serves the page at `/about/`.
 """
 
+import re
 from dataclasses import dataclass
 from urllib.parse import unquote
 
 from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import Site
+from wagtail_headless_seo.models import SiteStatusSettings
 
 from core.links import WEB_SCHEMES, normalise_web_url, percent_encode
+from core.validators import is_reserved_top_level_slug
 from headless.hashing import set_hash
 from headless.paths import path_from_url_path, routable_lookup, routable_pages
 
 from . import SCHEMA_VERSION
+
+# Files the frontend builds at the root of the site (frontend/src/pages).
+WEBSITE_FILES = frozenset({"/robots.txt", "/llms.txt", "/sitemap.xml", "/404.html"})
+_SITEMAP_CHUNK = re.compile(r"^/sitemap-[0-9]+\.xml$")
 
 
 @dataclass(frozen=True)
@@ -46,6 +60,24 @@ def _default_site() -> Site:
     return Site.objects.select_related("root_page").get(is_default_site=True)
 
 
+def _indexnow_key_file(site: Site) -> str:
+    """The IndexNow key file's path while the website serves one (a live site), else ""."""
+    status = SiteStatusSettings.objects.filter(site=site).first()
+    if status is None or not status.is_live or not status.indexnow_key:
+        return ""
+    return f"/{status.indexnow_key}.txt"
+
+
+def _served_by_website(path: str, indexnow_key_file: str) -> bool:
+    """Whether the frontend itself answers this decoded source path."""
+    return (
+        is_reserved_top_level_slug(path.split("/")[1])
+        or path in WEBSITE_FILES
+        or bool(_SITEMAP_CHUNK.match(path))
+        or path == indexnow_key_file
+    )
+
+
 def resolve_redirects(site: Site) -> tuple[list[dict], list[SkippedRedirect]]:
     """The `_redirects` items for the site, and the redirects left out with the reason."""
     # Site-specific redirects come last so they win over site-less ones with the same source.
@@ -61,6 +93,7 @@ def resolve_redirects(site: Site) -> tuple[list[dict], list[SkippedRedirect]]:
         path_from_url_path(url_path, root)
         for url_path in routable_pages(root).values_list("url_path", flat=True)
     }
+    indexnow_key_file = _indexnow_key_file(site)
 
     items: dict[str, dict] = {}
     skipped: list[SkippedRedirect] = []
@@ -71,6 +104,11 @@ def resolve_redirects(site: Site) -> tuple[list[dict], list[SkippedRedirect]]:
             reason = "Its address has a query string, which the website cannot redirect."
         elif unquote(source) in page_paths:
             reason = "A live page has this address, and a page always wins over a redirect."
+        elif _served_by_website(unquote(source), indexnow_key_file):
+            reason = (
+                "The website itself uses this address (such as robots.txt, the sitemap or "
+                "/api/), which always wins over a redirect."
+            )
         elif source == target:
             # A page route (RoutablePageMixin) is not in page_paths, so it can still loop.
             reason = "It redirects to itself."

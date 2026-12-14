@@ -1,10 +1,20 @@
 {
-  "hash": "940e36eb69766a439fa7696aecafd7dea73401facda5d493d3bb5c7704d1283d",
+  "hash": "06539ed762412f690b961a7af87d89c1ef914b3a24c2af3fc4d3d32efd0b29f1",
   "items": [
     {
       "from": "/%C3%BCber-uns/",
       "status": 301,
       "to": "https://xn--bcher-kva.example/%C3%BCber"
+    },
+    {
+      "from": "/fass/",
+      "status": 301,
+      "to": "https://xn--fa-hia.example/"
+    },
+    {
+      "from": "/index.html",
+      "status": 301,
+      "to": "/"
     },
     {
       "from": "/old%20page/",

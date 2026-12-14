@@ -29,6 +29,8 @@ uv run ruff check . && uv run ruff format --check .
 uv run python manage.py check --fail-level WARNING
 uv run python manage.py makemigrations --check --dry-run
 uv run pytest
+TEST_DATABASE_NAME=postgres TEST_DATABASE_USER=postgres TEST_DATABASE_PASSWORD=postgres \
+  TEST_DATABASE_HOST=localhost uv run pytest   # on PostgreSQL 18, like production (CI runs both)
 uv run python manage.py export_contract_fixtures   # then commit contract/fixtures/ if it changed
 
 # packages/wagtail-headless-seo/

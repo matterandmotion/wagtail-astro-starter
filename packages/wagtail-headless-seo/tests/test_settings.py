@@ -30,6 +30,7 @@ def errors_for(instance):
         "https://www.example.com/#top",
         "https://user:pass@www.example.com",
         "www.example.com",
+        "https://www.example.com:65536",
     ],
 )
 def test_production_url_must_be_an_https_origin(site, url):

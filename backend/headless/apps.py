@@ -10,7 +10,7 @@ class HeadlessConfig(AppConfig):
         from wagtail.hooks import search_for_hooks
         from wagtail.models import ReferenceIndex
 
-        from . import checks, signals  # noqa: F401
+        from . import checks, forms_intake, signals  # noqa: F401
 
         # Index references from settings (menus, policy links, footer text) so
         # changes to the pages and media they use reach `globals`.

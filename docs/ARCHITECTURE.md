@@ -185,20 +185,22 @@ Workers Builds runs `pnpm run build` in `frontend/`, which is
    The reasons are printed at the top of the build log.
 3. Delete the build record and move the previous output aside.
 4. Run `astro build`. The content loaders run first (below).
-5. Run the gates. If an incremental build or a gate fails after every
-   loader's content sync completed, run `astro build --force` and the gates
-   once more: a stale cache or an Astro bug is then out of the way, while a
-   content problem (the CMS unreachable, an invalid entry) would fail a full
-   build the same way and is not retried.
+5. Run the gates. If an incremental `astro build` exits with an error after
+   every loader's content sync completed, run `astro build --force` and the
+   gates once more: a stale cache or an Astro bug is then out of the way. A
+   content problem (the CMS unreachable, an invalid entry, a failed gate)
+   would fail a full build the same way and is not retried, nor is a build
+   stopped by a signal.
 6. If it still fails, delete the new output, put the previous output back
    and exit non-zero. Because the record was deleted, the next build is a
    full one.
 7. On success, write the record (fingerprint, token, dates).
 
-Before step 3, a live site with a form page and an empty
-`FORMS_ALERT_EMAIL` (in `cloudflare.config.ts`) fails the build: that
-address is how anyone learns of a submission the CMS could not store. On
-staging this is a warning.
+Before step 3, a site with a form page and an empty `FORMS_ALERT_EMAIL` (in
+`cloudflare.config.ts`) gets a warning in every build log: that address is
+how anyone learns of a submission the CMS could not store (it is still kept
+in R2). It never fails the build, since editors publishing a form cannot set
+it.
 
 ### Content sync
 
@@ -253,7 +255,7 @@ Run by the wrapper after `astro build`; each can be run alone with
 | Gate | Fails when |
 | --- | --- |
 | `check:links` | an internal link points at no page, file or redirect |
-| `check:redirects` | a `_redirects` rule's source is a built page or file (Cloudflare would redirect before serving it), a rule redirects to itself, or a line is not `from to status` |
+| `check:redirects` | a `_redirects` rule's source is a built page or file (Cloudflare would redirect before serving it), a rule redirects to itself, or a line is not `from to status`. Allowed: an old `…/index.html` address (Cloudflare serves pages at `…/`) and, with a warning, a file from `public/` |
 | `check:assets` | a page references an `/_astro/` file that is not in the output (a cached page pointing at an old bundle) |
 | `check:seo` | a page lacks exactly one title, description, canonical, robots meta or JSON-LD graph; a staging page is indexable or loads a tracker (a tracker host, the tracking component, or a tracker id set in the CMS); a live site is noindex everywhere; `_headers` gives the wrong `X-Robots-Tag` for the production host or for other hosts |
 | `check:bundle` | the Worker code contains content data (an on-demand route imported the content store) or is over 1 MiB gzipped |
@@ -371,7 +373,8 @@ The dead-letter consumer keeps each submission in the site's R2 bucket
 served), logs it in full and emails one alert per batch to
 `FORMS_ALERT_EMAIL`. A failed alert is retried with a growing delay for about
 two days; only the queue's last delivery gives up, and the submission is
-still in R2 and the logs.
+still in R2 and the logs. An R2 lifecycle rule deletes the archived copies
+after 30 days.
 
 The backend checks the signature and a 300-second clock window, validates the
 data with the page's own form and stores a normal Wagtail form submission. It
@@ -379,8 +382,10 @@ never sends email. The visitor was told the submission worked, so a signed,
 well-formed submission is always stored: if the form has changed, been
 unpublished or been deleted since the build, it is stored with the data as
 received and listed under **Reports › Form submissions to review** (and on
-the dashboard) until someone marks it reviewed. Only a bad signature (401)
-or a malformed or oversized payload (400) is refused.
+the dashboard) until someone marks it reviewed, which deletes that copy of
+the data. Only a bad signature (401) or a malformed or oversized payload
+(400) is refused. NUL characters are refused by the Worker (as Django's forms
+do) and dropped by the backend, since PostgreSQL cannot store them.
 
 ## Staging and go-live
 
@@ -418,12 +423,13 @@ every URL is submitted. **Return to staging** does the same in reverse
 | Manifest count mismatch, zero pages, duplicate paths | The build fails before the content store is touched. |
 | A page unpublished or edited while the build syncs | The entry is reported missing or its hash differs from the manifest: the build fails, and the change has already queued another build. |
 | More than 2,000 redirects | The build fails (Cloudflare's limit for static redirects). |
-| An incremental build or a gate fails after the content synced | Retried once as a full build in the same run; if that fails too, as below. |
+| An incremental `astro build` fails after the content synced | Retried once as a full build in the same run; if that fails too, as below. |
 | A gate fails | The previous output is restored, the build fails, the next build is a full one. Editors see "The website was not updated" on the dashboard. |
-| Deploy hook call fails | Retried after 1, 5 and 15 minutes; then the deployment shows "Could not trigger" and every editor's dashboard says so. **Rebuild now** tries again. |
+| Deploy hook call fails | Retried after 1, 5 and 15 minutes; then the deployment shows "Could not trigger" and every editor's dashboard says so. **Rebuild now** tries again. A newer deployment triggered meanwhile replaces one waiting to retry ("Included in a newer deployment"). |
 | Build status cannot be fetched | The deployment stays pending and is checked again; without API credentials outcomes are never shown (the admin says so) and IndexNow is never sent. |
-| A Wagtail redirect's source is a live page, or it loops | Left out of `_redirects` (a page wins, as in Wagtail) and listed on the Deployments page; `check:redirects` fails the build if one gets through. |
-| A form changed, was unpublished or was deleted after a visitor submitted | The submission is stored anyway, flagged for review in the admin. |
+| A Wagtail redirect's source is a live page or an address the website serves (robots.txt, sitemaps, llms.txt, the 404 page, the IndexNow key file, `/api/`, `/media/`, `/_…`), or it loops | Left out of `_redirects` (a page wins, as in Wagtail) and listed on the Deployments page; `check:redirects` fails the build if one gets through. |
+| A form changed, was unpublished or was deleted after a visitor submitted | The submission is stored anyway, flagged for review in the admin. Its copy of the data is deleted once reviewed or when the Wagtail submission is deleted. |
+| A form's stored notification address cannot be used | Left out of the notification; every editor's dashboard lists it until it is corrected. |
 | Snapshot invalidation missed a dependency | The nightly verification repairs it, logs a warning and triggers a build. |
 | Queue backlog (backend down for hours) | Visitors are unaffected; submissions wait and retry for about 7 hours, then go to the dead-letter queue: kept in R2, logged, and an alert email (retried for about 2 days). Notification emails were already sent. |
 | Queue unavailable when a visitor submits | 503; the visitor is asked to try again, nothing is half-sent. |

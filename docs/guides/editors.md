@@ -71,6 +71,7 @@ says "The website was not updated" when the latest rebuild failed.
 | Triggering, Queued, Building | the website is being rebuilt |
 | Merged into a queued build | your change joined a rebuild that was already waiting |
 | Waiting to retry | Cloudflare could not be reached; it tries again within 15 minutes |
+| Included in a newer deployment | a later rebuild started while this one waited to retry, and includes its changes |
 | Succeeded | the website shows your changes |
 | Failed, Could not trigger | the website still shows the previous version; tell your developer |
 | Status unknown | the rebuild was started, but this site cannot check how it went; tell your developer |
@@ -88,7 +89,9 @@ and Moderators groups):
 **Redirects the website ignores** (on the same page) lists redirects that
 cannot work, each with the reason: most often, a live page already has that
 address. A page always wins over a redirect, as it does in the CMS itself;
-delete the redirect or move the page.
+delete the redirect or move the page. Addresses the website uses for itself
+(such as `/robots.txt`, `/sitemap.xml` or anything under `/api/` and
+`/media/`) cannot be redirected either.
 
 ## Staging and going live
 
@@ -140,4 +143,9 @@ message and the email notification settings (recipients and subject).
   unpublish or delete the form may no longer fit it. It is stored anyway,
   with the data as the visitor sent it, and listed under **Reports › Form
   submissions to review** (the dashboard says how many are waiting). Check
-  it, contact the visitor if needed, then **Mark as reviewed**.
+  it, contact the visitor if needed, then **Mark as reviewed**. That deletes
+  the copy of the data in this list; the submission itself stays under
+  **Forms**, unless its form was deleted.
+- If a recipient address cannot be used (stored by an import, for example),
+  the dashboard lists it under **Needs attention**: no email goes to it until
+  you correct it and publish the form.

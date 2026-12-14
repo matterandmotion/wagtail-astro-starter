@@ -78,8 +78,9 @@ would (`--no-tick` skips it, which scenario 3 uses).
 | 9 | Change the section's slug | Section, child and linking page fetched; old paths gone; automatic redirects for the section and its child; the home page links to the new path |
 | 10 | Add a redirect | In `_redirects`, no page rendered |
 | 10b | Add a redirect from a live page's address | Left out of `_redirects` (the page wins, as in Wagtail), the page still built, `check:redirects` passes, the admin's list of ignored redirects gives the reason |
+| 10c | Add redirects from `/robots.txt` and `/index.html` | `/robots.txt` left out (the website serves it) and listed with the reason; `/index.html / 301` kept (Cloudflare serves the home page at `/`); `check:redirects` passes |
 | 11 | Backend stopped | The build fails with a clear message, the previous output stays intact; after a restart the next build succeeds without fetching or rendering anything (the incremental cache was kept) |
-| 12 | Go live (SEO package view) | One hook call; the first build fails before Astro runs because the site has a form and no `FORMS_ALERT_EMAIL`, leaving the output intact; with the address set, a full build, every page rendered, `robots.txt` with `Sitemap:` and `Content-Signal`, no `noindex` page, `X-Robots-Tag` lifted on the production host only, the IndexNow key file, `check:seo` reports live |
+| 12 | Go live (SEO package view) | One hook call; a full build that warns about the empty `FORMS_ALERT_EMAIL` (the site has a form) but never fails for it, every page rendered, `robots.txt` with `Sitemap:` and `Content-Signal`, no `noindex` page, `X-Robots-Tag` lifted on the production host only, the IndexNow key file, `check:seo` reports live |
 | 13 | Wrong build token | Fails at once with HTTP 401 (no retries), previous output intact |
 
 ## Runtime smoke test (`runtime.mjs`)

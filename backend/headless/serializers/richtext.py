@@ -18,6 +18,7 @@ from wagtail.embeds.models import Embed
 from wagtail.images import get_image_model
 from wagtail.rich_text.rewriters import EmbedRewriter, LinkRewriter, MultiRuleRewriter
 
+from core.links import WEB_SCHEMES, normalise_web_url
 from core.storage import media_path
 from headless.paths import routable_lookup
 
@@ -56,6 +57,23 @@ def _document_links(attrs_list):
     ]
 
 
+def _embed_link(url: str) -> str:
+    """A plain link to an embed that cannot be fetched, for web addresses only.
+
+    The stored URL is whatever the editor pasted (Draftail does not check it),
+    and the frontend outputs rich text as HTML, so anything but http(s), such
+    as a `javascript:` URL, is dropped rather than linked.
+    """
+    url = url.strip()
+    if not url.lower().startswith(WEB_SCHEMES):
+        return ""
+    try:
+        href = normalise_web_url(url)
+    except ValueError:
+        return ""
+    return f'<p><a href="{escape(href)}">{escape(url)}</a></p>'
+
+
 def embed_html(url: str) -> str:
     """The embed's HTML, as Wagtail renders it on a page.
 
@@ -70,7 +88,7 @@ def embed_html(url: str) -> str:
         embed = Embed.objects.filter(hash=embeds.get_embed_hash(url)).first()
         if embed is None:
             logger.warning("Embed %s could not be fetched; linking to it instead", url)
-            return f'<p><a href="{escape(url)}">{escape(url)}</a></p>'
+            return _embed_link(url)
         logger.warning("Embed %s could not be refreshed; using the stored copy", url)
     return render_to_string("wagtailembeds/embed_frontend.html", {"embed": embed})
 

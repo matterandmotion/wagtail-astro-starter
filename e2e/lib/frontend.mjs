@@ -4,7 +4,7 @@
 // src/generated/. Builds run the real wrapper (`pnpm build`) and are judged
 // by its log, Astro's log and the files it writes.
 import { createHash } from 'node:crypto';
-import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { REPO_DIR } from './backend.mjs';
 import { run } from './util.mjs';
@@ -70,14 +70,6 @@ export function createFrontend(dir) {
       const started = performance.now();
       const result = await run('pnpm', ['run', 'build'], { cwd: dir, env, onLine, onSpawn });
       return { ...parseBuildLog(result.text), code: result.code, text: result.text, seconds: (performance.now() - started) / 1000 };
-    },
-    /** Sets FORMS_ALERT_EMAIL in the copy's cloudflare.config.ts (a live site with forms needs it). */
-    async setFormsAlertEmail(/** @type {string} */ address) {
-      const config = join(dir, 'cloudflare.config.ts');
-      const text = await readFile(config, 'utf8');
-      const pattern = /^export const FORMS_ALERT_EMAIL: string = '.*';$/m;
-      if (!pattern.test(text)) throw new Error(`No FORMS_ALERT_EMAIL line to set in ${config}`);
-      await writeFile(config, text.replace(pattern, `export const FORMS_ALERT_EMAIL: string = '${address}';`));
     },
     /** A built file's text, or null if it does not exist. */
     async read(/** @type {string} */ file) {

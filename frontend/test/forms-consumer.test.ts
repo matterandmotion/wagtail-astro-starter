@@ -307,6 +307,11 @@ describe('dead letters', () => {
   it('words a single submission in the singular', () => {
     expect(deadLetterAlert([{ body: submission(), archivedAs: KEY }], 'https://cms.example.com').text).toMatch(/^1 form submission could not/);
   });
+
+  it('says that R2 deletes the archived copies after 30 days', () => {
+    const { text } = deadLetterAlert([{ body: submission(), archivedAs: KEY }], 'https://cms.example.com');
+    expect(text).toContain('under form-dead-letters/ for 30 days, after which a lifecycle rule deletes it;');
+  });
 });
 
 describe('delivery to the mock CMS (signature checked like the backend)', () => {

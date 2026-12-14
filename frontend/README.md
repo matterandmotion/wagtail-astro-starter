@@ -61,8 +61,8 @@ runs no code that uses them.
 Per-site values are at the top of `cloudflare.config.ts` (`SITE`,
 `FORMS_FROM_EMAIL`, `FORMS_ALERT_EMAIL`); the rest derives from them.
 `FORMS_ALERT_EMAIL` is how anyone hears of a submission the CMS could not
-store: the build warns while it is empty, and fails once the site is live
-and has a form page.
+store: while it is empty, every build of a site with a form page warns. It
+never fails the build (the submissions are still kept in R2).
 
 **Build variables** (`.env` locally, Workers Builds variables in production):
 
@@ -158,8 +158,10 @@ served), logs it in full and emails one alert per batch to
 `FORMS_ALERT_EMAIL`, with the R2 keys. If the alert cannot be sent, the batch
 is retried after 5, 10, 20 … minutes (capped at 12 hours, 10 retries); the
 last delivery acks with `forms.dead_letter_given_up`. With no alert address
-it acks once the submissions are archived. The retry limits live in
-`cloudflare.config.ts` and `src/lib/forms/queues.ts`, kept equal by a test.
+it acks once the submissions are archived. The bucket's lifecycle rule
+deletes the archived copies after 30 days (`DEAD_LETTER_RETENTION_DAYS`,
+quoted in the alert). The retry limits live in `cloudflare.config.ts` and
+`src/lib/forms/queues.ts`, kept equal by a test.
 
 **The form registry.** The form endpoint needs each form's fields, recipients
 and page path, which must never be public. The pages loader writes them to
@@ -176,11 +178,13 @@ as not indexable. `src/generated/` is ignored by git.
 
 `pnpm build` (`scripts/build.mjs`) decides between a full and an incremental
 build, runs the gates and keeps the previous output when anything fails (see
-`../docs/ARCHITECTURE.md#the-build`). An incremental build or a gate that
-fails after every loader's content sync completed is retried once with
-`astro build --force`; a failed content sync is not retried. The gates:
-`check:links`, `check:redirects` (no `_redirects` rule may hide a built page
-or loop), `check:assets`, `check:seo`, `check:bundle`.
+`../docs/ARCHITECTURE.md#the-build`). An incremental `astro build` that
+exits with an error after every loader's content sync completed is retried
+once with `astro build --force`; a failed content sync, a failed gate or a
+stopped build is not retried. The gates: `check:links`, `check:redirects`
+(no `_redirects` rule may hide a built page or file, except an old
+`…/index.html` address, or loop; one hiding a `public/` file only warns),
+`check:assets`, `check:seo`, `check:bundle`.
 
 ### Indexing on other hosts
 

@@ -70,6 +70,30 @@
         <p>No deployments yet.</p>
     {% endif %}
 
+    {% if unusable_addresses %}
+        <h2 class="w-h3 w-mt-8" id="unusable-addresses">Form notification addresses the website ignores</h2>
+        <p>
+            The website cannot send to these addresses, so it leaves them out of the form's
+            notification emails. Correct them under “To address” on the form and publish it.
+        </p>
+        <table class="listing">
+            <thead>
+                <tr>
+                    <th>Form</th>
+                    <th>Addresses left out</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for page, addresses in unusable_addresses %}
+                    <tr>
+                        <td><a href="{% url 'wagtailadmin_pages:edit' page.pk %}">{{ page.title }}</a></td>
+                        <td>{{ addresses|join:", " }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
     {% if skipped_redirects %}
         <h2 class="w-h3 w-mt-8" id="skipped-redirects">Redirects the website ignores</h2>
         <p>

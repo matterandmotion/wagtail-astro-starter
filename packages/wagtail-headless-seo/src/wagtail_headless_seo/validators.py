@@ -69,12 +69,26 @@ def normalize_production_url(value):
     return value.strip().rstrip("/").lower() if value else value
 
 
+def _port_ok(parts):
+    """Whether browsers accept the port.
+
+    Django's URLValidator accepts five-digit ports up to 99999; browsers (and
+    urlsplit, which raises) stop at 65535.
+    """
+    try:
+        parts.port  # noqa: B018 (reading it raises ValueError for a bad port)
+    except ValueError:
+        return False
+    return True
+
+
 def validate_production_url(value):
     """An https origin: scheme and host (and port), no path, query or fragment."""
     parts = urlsplit(value)
     if (
         parts.scheme != "https"
         or not parts.hostname
+        or not _port_ok(parts)
         or parts.username
         or parts.password
         or parts.path not in ("", "/")
@@ -93,7 +107,10 @@ def validate_canonical_url(value):
         if any(char.isspace() for char in value):
             raise ValidationError(_("A path cannot contain spaces."), code="invalid")
         return
-    URLValidator(schemes=["https", "http"])(value)
+    validator = URLValidator(schemes=["https", "http"])
+    validator(value)
+    if not _port_ok(urlsplit(value)):
+        raise ValidationError(validator.message, code=validator.code)
 
 
 def normalize_telephone(value):

@@ -19,11 +19,12 @@ Where to look:
 ## Build failing
 
 The wrapper prints `[build] failed: …` as its last line, and the reason a
-build was full or incremental at the top. An incremental build that failed
-after the content synced has already been retried once as a full build
-(`[build] retrying as a full build`). The previous deployment stays live,
-the next build is a full one, and editors see "The website was not updated"
-on the dashboard until a deployment succeeds.
+build was full or incremental at the top. An incremental `astro build` that
+exited with an error after the content synced has already been retried once
+as a full build (`[build] retrying as a full build`); a failed gate is not
+retried. The previous deployment stays live, the next build is a full one,
+and editors see "The website was not updated" on the dashboard until a
+deployment succeeds.
 
 | Error contains | Cause | Fix |
 | --- | --- | --- |
@@ -39,13 +40,17 @@ on the dashboard until a deployment succeeds.
 | `collides with a path the frontend owns` | a page uses a reserved top-level slug | rename the page's slug |
 | `No template for page type` / no component for a block | the CMS has a type the frontend does not know | add the template or block component, or deploy the frontend that has it |
 | `redirects; Cloudflare static assets allow at most 2000` | too many redirects | delete old redirects in Settings › Redirects |
-| `FORMS_ALERT_EMAIL in cloudflare.config.ts is empty` | the site is live, has a form, and nobody would hear of submissions the CMS cannot store | set `FORMS_ALERT_EMAIL` in `frontend/cloudflare.config.ts` and push |
 | `check:links` failed | a page links to a missing page or file | fix the link in the CMS, or add a redirect |
-| `check:redirects` failed | a redirect would hide a built page or loops (the backend leaves those out, so this means a backend bug or a hand-made `_redirects` line) | admin › Deployments lists the redirects the backend leaves out; report the rest as a bug |
+| `check:redirects` failed | a redirect would hide a built page or file, or loops (the backend leaves those out, so this means a backend bug or a hand-made `_redirects` line) | admin › Deployments lists the redirects the backend leaves out; report the rest as a bug. A warning about a file from `public/` does not fail the build: rename the file or delete the redirect |
 | `check:assets` failed | a cached page references a bundle this build did not produce | **Rebuild now** (a build after a failure is always full); if it happens again, report it as an incremental build bug |
 | `check:seo` failed | indexing rules broken (staging page indexable, live site all noindex, wrong `X-Robots-Tag`) or a page missing a title, description, canonical or JSON-LD | read the listed pages; on a live site check the production URL in Settings › Site status |
 | `check:bundle` failed | content data in the Worker, or Worker over budget | an on-demand route imports `astro:content` or `src/lib/site.ts`; remove the import |
 | build stopped at 20 minutes | Workers Builds time limit | look at which step is slow; see whether full builds became necessary too often (the reasons at the top of the log) |
+
+A `[build] WARNING: … FORMS_ALERT_EMAIL in cloudflare.config.ts is empty`
+line does not fail the build, but nobody hears of form submissions the CMS
+could not store (they are only kept in R2): set the address in
+`frontend/cloudflare.config.ts` and push.
 
 To reproduce locally, run `pnpm build` in `frontend/` with `CMS_URL` and
 `CMS_BUILD_TOKEN` pointing at the site's backend (the build token only reads
@@ -64,6 +69,8 @@ content), or `pnpm build:mock` for code problems.
      ([DEPLOYMENT.md](DEPLOYMENT.md#5-connect-the-backend-to-workers-builds)).
    - *Waiting to retry*: the deploy hook call failed (the message says why);
      it is retried after 1, 5 and 15 minutes.
+   - *Included in a newer deployment*: it was waiting to retry when a newer
+     deployment triggered a build with its changes; follow that one.
    - *Could not trigger*: every attempt failed. The hook URL is wrong or was
      deleted, or Cloudflare refused it for a while. Create a new hook if
      needed, update the variable, restart, **Rebuild now**.
@@ -101,7 +108,8 @@ only if `rebuild_snapshots` did not run; check the deploy log.
 lists submissions that arrived after their form changed, was unpublished or
 was deleted. They are stored with the data as the visitor sent it; their
 notification email went out at the time. Contact the visitor if needed, then
-**Mark as reviewed**. The Editors and Moderators groups may do both by
+**Mark as reviewed**, which deletes the list's copy of the data (for a deleted
+form, the only copy). The Editors and Moderators groups may do both by
 default; other groups need "Can view form intake" to see the list and "Can
 change form intake" to mark entries (Settings › Groups).
 

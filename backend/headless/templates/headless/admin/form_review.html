@@ -7,6 +7,10 @@
         deleted. They are stored with the data as the visitor sent it. Contact the visitor
         if needed, then mark the submission as reviewed.
     </p>
+    <p>
+        Marking a submission as reviewed deletes the copy of its data shown here. It stays
+        in the form's submissions, except for a deleted form: there this is the only copy.
+    </p>
 
     {% if intakes %}
         {% if total > intakes|length %}

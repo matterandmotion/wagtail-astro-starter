@@ -72,6 +72,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Production runs PostgreSQL; the job above runs the suite on SQLite.
+  backend-postgres:
+    name: Backend tests (PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # config/settings/test.py switches to PostgreSQL when these are set.
+      TEST_DATABASE_NAME: postgres
+      TEST_DATABASE_USER: postgres
+      TEST_DATABASE_PASSWORD: postgres
+      TEST_DATABASE_HOST: localhost
+      TEST_DATABASE_PORT: "5432"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          cache-python: true
+      - run: uv sync --locked
+      - run: uv run pytest
+      # The export command must give the committed fixtures on PostgreSQL too.
+      - name: Contract fixtures are the same on PostgreSQL
+        run: |
+          WORK_ENV=test uv run python manage.py export_contract_fixtures --output "$RUNNER_TEMP/fixtures"
+          diff --recursive "$RUNNER_TEMP/fixtures" ../contract/fixtures
+
   seo-package:
     name: SEO package (Python ${{ matrix.python }}, Wagtail ${{ matrix.wagtail.name }})
     runs-on: ubuntu-latest
@@ -142,7 +186,7 @@ jobs:
   e2e:
     name: End to end (real backend, real build)
     # Only worth running once each side passes on its own.
-    needs: [backend, frontend]
+    needs: [backend, backend-postgres, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

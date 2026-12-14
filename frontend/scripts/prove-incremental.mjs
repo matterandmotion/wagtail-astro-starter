@@ -11,8 +11,10 @@
 //   5. a CMS failure fails the build (without a retry) and leaves the
 //      previous output intact
 //   6. the next build after a failure is a full build
-//   7. an incremental build that fails after the content synced (here: a
-//      corrupted page in Astro's cache) is retried once as a full build
+//   7. an incremental `astro build` that fails after the content synced
+//      (here: a corrupted entry in Astro's cache manifest) is retried once as
+//      a full build; a gate failure (7b: a corrupted cached page with a
+//      broken link) is not retried, and the previous output stays
 //
 // It uses this project's real cache and output folders, like `pnpm build`.
 import { spawn } from 'node:child_process';
@@ -198,19 +200,33 @@ try {
     ['the change that failed to sync is now built', contact.includes('<h1 class="text-4xl font-bold tracking-tight">Contact us</h1>')],
   ]);
 
+  // Astro reads its cache manifest to decide which pages to skip; a corrupt
+  // entry there (no paths for a route) makes `astro build` itself fail.
+  const cacheManifestFile = join(CACHE_DIR, 'incremental-build.json');
+  const cacheManifest = JSON.parse(await readFile(cacheManifestFile, 'utf8'));
+  for (const route of Object.values(cacheManifest.routes)) route.paths = null;
+  await writeFile(cacheManifestFile, JSON.stringify(cacheManifest));
+  const seventh = await build();
+  const state = await buildState();
+  report('7. Incremental astro build fails after the sync (corrupted cache)', seventh, [
+    ['exit code 0', seventh.code === 0],
+    ['incremental build chosen', seventh.lines.some((line) => line.includes('[build] incremental build'))],
+    ['retried once as a full build after astro build failed', seventh.lines.filter((line) => /\[build\] retrying as a full build: astro build exited with/.test(line)).length === 1],
+    ['recorded as a full build', state.mode === 'full'],
+  ]);
+
   // Astro restores unchanged pages from its cache; a bad copy there fails a gate.
+  const unchanged = await outputDigest();
   const cachedAbout = join(CACHE_DIR, 'dist', 'about', 'index.html');
   const broken = '<a href="/no-such-page/">stale</a>';
   await writeFile(cachedAbout, (await readFile(cachedAbout, 'utf8')).replace('</body>', `${broken}</body>`));
-  const seventh = await build();
-  const state = await buildState();
-  report('7. Incremental build fails after the sync (corrupted cache)', seventh, [
-    ['exit code 0', seventh.code === 0],
-    ['incremental build chosen', seventh.lines.some((line) => line.includes('[build] incremental build'))],
-    ['a gate failed on the first attempt', seventh.lines.some((line) => line.includes('✗ check:links'))],
-    ['retried once as a full build', seventh.lines.filter((line) => line.includes('[build] retrying as a full build')).length === 1],
-    ['the output has the fresh page', !(await readFile(join(ASSETS_DIR, 'about', 'index.html'), 'utf8')).includes(broken)],
-    ['recorded as a full build', state.mode === 'full'],
+  const seventhB = await build();
+  report('7b. A gate fails on an incremental build', seventhB, [
+    ['build fails', seventhB.code !== 0],
+    ['check:links failed', seventhB.lines.some((line) => line.includes('✗ check:links'))],
+    ['not retried: a gate failure is not the cache', !seventhB.lines.some((line) => line.includes('[build] retrying as a full build'))],
+    ['previous output intact', (await outputDigest()) === unchanged],
+    ['build state cleared (next build is full)', !existsSync(join(CACHE_DIR, 'build-state.json'))],
   ]);
 } finally {
   await mock.close();

@@ -15,7 +15,7 @@
 // up on, and then it is still in R2 and in the logs.
 import type { Mailer } from './mailer.ts';
 import { formSubmissionMessageSchema, submissionBody, type FormSubmissionMessage } from './message.ts';
-import { DEAD_LETTER_ARCHIVE_PREFIX, DEAD_LETTER_MAX_RETRIES } from './queues.ts';
+import { DEAD_LETTER_ARCHIVE_PREFIX, DEAD_LETTER_MAX_RETRIES, DEAD_LETTER_RETENTION_DAYS } from './queues.ts';
 import { signSubmission } from './signature.ts';
 
 /** 1 min, doubling up to 1 h: with max_retries 12 the attempts span about 7 hours. */
@@ -142,7 +142,7 @@ export interface DeadLetterOptions {
   mailer: Mailer;
   /** FORMS_FROM_EMAIL. */
   from: string | undefined;
-  /** FORMS_ALERT_EMAIL; empty for none (a live site's build refuses that when it has forms). */
+  /** FORMS_ALERT_EMAIL; empty for none (every build of a site with forms then warns). */
   alertTo: string | undefined;
   /** Identifies the site in the alert (CMS_URL). */
   cmsUrl: string;
@@ -170,7 +170,8 @@ export function deadLetterAlert(letters: readonly ArchivedDeadLetter[], cmsUrl: 
     `${count} form ${count === 1 ? 'submission' : 'submissions'} could not be stored in the CMS at ${cmsUrl}.`,
     'The notification emails were sent when the visitors submitted; these records are missing from Wagtail.',
     "Check the Worker logs for the reason, then enter them by hand if needed. Each is also kept in the site's",
-    `R2 bucket under ${DEAD_LETTER_ARCHIVE_PREFIX}; delete it there once dealt with.`,
+    `R2 bucket under ${DEAD_LETTER_ARCHIVE_PREFIX} for ${DEAD_LETTER_RETENTION_DAYS} days, after which a lifecycle rule deletes it;`,
+    'delete it there sooner once dealt with.',
     '',
   ];
   for (const { body, archivedAs } of letters) {

@@ -13,7 +13,10 @@ import datetime
 import json
 from pathlib import Path
 
+from django.apps import apps
 from django.conf import settings
+from django.core.management.color import no_style
+from django.db import connection
 from django.test import override_settings
 
 from pages.demo import seed
@@ -62,13 +65,31 @@ def _build_payloads() -> dict[str, dict]:
     }
 
 
+def _reset_sequences() -> None:
+    """Make new primary keys follow the rows that exist, as in a fresh database.
+
+    PostgreSQL does not roll sequences back with a transaction, so in a test
+    database that earlier tests have used, the demo content would otherwise
+    get higher ids than in the export command's fresh database. (SQLite's
+    counters are rolled back; it needs nothing.)
+    """
+    statements = connection.ops.sequence_reset_sql(
+        no_style(), apps.get_models(include_auto_created=True)
+    )
+    with connection.cursor() as cursor:
+        for statement in statements:
+            cursor.execute(statement)
+
+
 def generate_fixtures() -> dict[str, str]:
     """Seed the demo content into the current database and render every fixture file.
 
     Returns file contents by path relative to the fixtures directory. Run this
     against an empty, freshly migrated database (the export command creates a
-    throwaway one) so primary keys are the same every time.
+    throwaway one; the tests' database is rolled back) so primary keys are
+    the same every time.
     """
+    _reset_sequences()
     with override_settings(**FIXTURE_SETTINGS):
         seed()
         mark_all_dirty()

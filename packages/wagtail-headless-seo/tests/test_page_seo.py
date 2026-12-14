@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.test import override_settings
 from wagtail.models import Page
 
@@ -15,6 +16,7 @@ from tests.testapp.models import (
 )
 from wagtail_headless_seo.models import SeoSettings
 from wagtail_headless_seo.serializers import breadcrumbs, page_seo
+from wagtail_headless_seo.validators import validate_canonical_url
 
 PAGE_SEO_KEYS = {
     "title",
@@ -187,6 +189,25 @@ def test_canonical_override(about):
 
     about.canonical_url = "/about/"
     assert page_seo(about)["sitemap"]["include"] is True
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [
+        ("/other/", True),
+        ("https://partner.example.org:65535/", True),
+        ("/a b/", False),
+        ("ftp://partner.example.org/", False),
+        # Django's URLValidator allows five-digit ports; browsers stop at 65535.
+        ("https://partner.example.org:65536/", False),
+    ],
+)
+def test_canonical_url_validation(value, valid):
+    if valid:
+        validate_canonical_url(value)
+    else:
+        with pytest.raises(ValidationError):
+            validate_canonical_url(value)
 
 
 def test_noindex_page(about):

@@ -3,7 +3,7 @@ import re
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator, validate_email
 
-from .links import WEB_SCHEMES, normalise_email, normalise_link_url
+from .links import WEB_SCHEMES, normalise_email, normalise_link_url, normalise_web_url
 
 # The frontend owns these top-level paths (API routes, media, Cloudflare
 # internals, error pages), so no page may claim them. Every slug starting with
@@ -24,13 +24,32 @@ HTML5_EMAIL = re.compile(
 # Digits and the usual visual separators; a leading + for international numbers.
 _PHONE_NUMBER = re.compile(r"^\+?[0-9().\-]*[0-9][0-9().\-]*$")
 
-# For addresses that must be web pages, such as a person's profile or a social profile.
-validate_https_url = URLValidator(
-    schemes=["https"], message="Enter a full address starting with https://."
-)
-validate_web_url = URLValidator(
+_https_url = URLValidator(schemes=["https"], message="Enter a full address starting with https://.")
+_web_url = URLValidator(
     schemes=["http", "https"], message="Enter a full address starting with https:// or http://."
 )
+
+
+def _validate_browser_url(value: str, validator: URLValidator) -> None:
+    """Django's URL check, plus what browsers and the frontend's `new URL()` also require.
+
+    Django accepts ports up to 99999 and converts international host names
+    with IDNA2003; browsers stop at 65535 and use UTS #46 (`core.links`).
+    """
+    validator(value)
+    try:
+        normalise_web_url(value)
+    except ValueError as error:
+        raise ValidationError(validator.message, code=validator.code) from error
+
+
+# For addresses that must be web pages, such as a person's profile or a social profile.
+def validate_https_url(value: str) -> None:
+    _validate_browser_url(value, _https_url)
+
+
+def validate_web_url(value: str) -> None:
+    _validate_browser_url(value, _web_url)
 
 
 def is_reserved_top_level_slug(slug: str) -> bool:

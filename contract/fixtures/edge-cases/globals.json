@@ -8,6 +8,10 @@
       {
         "platform": "x",
         "url": "http://social.example.org/example"
+      },
+      {
+        "platform": "instagram",
+        "url": "https://xn--fa-hia.example:65535/example"
       }
     ],
     "text": [
@@ -17,7 +21,7 @@
       }
     ]
   },
-  "hash": "0baebf07cdb83fb8f2bbf25ee311fbb0814117192bd3a7dc146727c3e94edc92",
+  "hash": "7b658d0dda8304f79e0cc03f770946030c96aa8a8cd583555044b153ba3cb3ee",
   "images": {
     "quality": 85
   },

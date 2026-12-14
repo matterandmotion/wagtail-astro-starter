@@ -39,6 +39,7 @@ export const MESSAGES = {
   date: 'Enter a valid date (YYYY-MM-DD).',
   datetime: 'Enter a valid date and time.',
   choice: 'Select a valid choice.',
+  nul: 'Null characters are not allowed.',
   tooLong: (max: number) => `Use at most ${max} characters.`,
 };
 
@@ -140,6 +141,8 @@ function checkText(field: Field, value: string): FieldCheck {
 }
 
 function checkField(field: Field, raw: string[]): FieldCheck {
+  // Django's form fields refuse NUL (and PostgreSQL cannot store it).
+  if (raw.some((value) => value.includes('\0'))) return { error: MESSAGES.nul };
   // Django strips surrounding whitespace from every text value.
   const values = raw.map((value) => value.trim());
   switch (field.type) {

@@ -7,6 +7,7 @@ from wagtail_headless_seo.models import (
     CrawlerSettings,
     OrganizationSettings,
     SeoSettings,
+    SiteStatus,
     SiteStatusSettings,
 )
 
@@ -428,6 +429,25 @@ class TestSeoSettings:
 
         assert {key(page), GLOBALS_KEY} <= settle()
         assert payload(page)["seo"]["canonical"] == "https://example.org/about/"
+
+    def test_going_live_updates_redirects(
+        self, home, built, site, django_capture_on_commit_callbacks
+    ):
+        # The website serves its IndexNow key file once live; a redirect from it is left out.
+        page = standard_page(home, "About")
+        status = SiteStatusSettings.for_site(site)
+        status.indexnow_key = "0123456789abcdef"
+        status.save()
+        Redirect.objects.create(old_path="/0123456789abcdef.txt", redirect_page=page)
+        settle()
+        assert Snapshot.objects.get(key=REDIRECTS_KEY).payload["items"] != []
+
+        with django_capture_on_commit_callbacks(execute=True):
+            status.status = SiteStatus.LIVE
+            status.save()
+
+        assert REDIRECTS_KEY in settle()
+        assert Snapshot.objects.get(key=REDIRECTS_KEY).payload["items"] == []
 
     @pytest.mark.parametrize("model", [OrganizationSettings, CrawlerSettings])
     def test_site_wide_seo_changes_update_globals_only(

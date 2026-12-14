@@ -2,7 +2,9 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 
 class Snapshot(models.Model):
@@ -89,6 +91,7 @@ class Deployment(models.Model):
         SCHEDULED = "scheduled", "Scheduled"
         TRIGGERING = "triggering", "Triggering"
         RETRYING = "retrying", "Waiting to retry"
+        SUPERSEDED = "superseded", "Included in a newer deployment"
         SKIPPED = "skipped", "Skipped (no deploy hook configured)"
         DEDUPLICATED = "deduplicated", "Merged into a queued build"
         QUEUED = "queued", "Queued"
@@ -190,7 +193,8 @@ class FormIntake(models.Model):
     review_reason = models.CharField(
         max_length=32, choices=ReviewReason.choices, blank=True, default="", db_default=""
     )
-    # For flagged submissions: the data as received, and why the form rejected it.
+    # For flagged submissions: the data as received, and why the form rejected
+    # it. Dropped once reviewed or when the Wagtail submission is deleted.
     data = models.JSONField(null=True, blank=True)
     errors = models.JSONField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -209,3 +213,26 @@ class FormIntake(models.Model):
     def to_review(cls):
         """Flagged submissions nobody has marked as reviewed yet."""
         return cls.objects.exclude(review_reason="").filter(reviewed_at__isnull=True)
+
+    def mark_reviewed(self, user) -> None:
+        """Record the review and drop the copy of the visitor's data.
+
+        Kept beyond the review, the copy would outlive the Wagtail submission
+        an editor deletes on request (the right to erasure). The submission id
+        stays, so a late redelivery is still recognised as a duplicate.
+        """
+        self.reviewed_at = timezone.now()
+        self.reviewed_by = user
+        self.data = None
+        self.errors = None
+        self.save(update_fields=["reviewed_at", "reviewed_by", "data", "errors"])
+
+    @classmethod
+    def forget_submission_data(cls, form_submission_id: int) -> None:
+        """The linked Wagtail submission is being deleted: drop the copy of its data too.
+
+        A deleted submission needs no further review.
+        """
+        cls.objects.filter(form_submission_id=form_submission_id).update(
+            data=None, errors=None, reviewed_at=Coalesce("reviewed_at", Value(timezone.now()))
+        )

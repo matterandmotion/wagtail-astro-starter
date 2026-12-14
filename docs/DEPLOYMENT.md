@@ -41,8 +41,8 @@ Then edit the per-site block at the top of `frontend/cloudflare.config.ts`:
 - `FORMS_FROM_EMAIL`: the sender of form notifications, on a domain you will
   onboard to Email Service;
 - `FORMS_ALERT_EMAIL`: who hears about submissions that could not be stored.
-  May stay empty while the site is in staging (each build warns); a live
-  site with a form refuses to build without it.
+  While it is empty, every build of a site with a form warns (the
+  submissions are then only kept in R2); set it before the site goes live.
 
 Commit and push. Nothing else in the repository is site-specific.
 
@@ -214,8 +214,8 @@ custom domain can be added.
    `CLOUDFLARE_API_TOKEN`, step 5); recommended: previews on the production
    domain, organization name, default description and share image,
    analytics), and check that `FORMS_ALERT_EMAIL` is set in
-   `frontend/cloudflare.config.ts` if the site has a form (the live build
-   fails without it). Then **Go live**. This generates the IndexNow key and
+   `frontend/cloudflare.config.ts` if the site has a form (every build
+   warns without it). Then **Go live**. This generates the IndexNow key and
    requests a full rebuild.
 6. **Deployments**: wait for the full rebuild to succeed. Every page URL is
    then submitted to IndexNow automatically.

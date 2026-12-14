@@ -4,10 +4,12 @@ import uuid
 
 import pytest
 from django.core import mail
+from django.db import IntegrityError
 from django.test import Client
 from wagtail.contrib.forms.models import FormSubmission
 from wagtail.test.utils.form_data import inline_formset, nested_form_data, rich_text
 
+from headless import forms_intake
 from headless.forms_intake import signature_for
 from headless.models import FormIntake
 from pages.models import FormField, FormPage
@@ -223,6 +225,66 @@ class TestSubmissionsTheFormNoLongerAccepts:
         assert post(form_page, body).json()["status"] == "duplicate"
         assert FormSubmission.objects.count() == 1
 
+    def test_deleting_the_submission_deletes_the_flagged_copy(self, form_page):
+        # An editor erasing a visitor's data must not leave a hidden copy behind.
+        post(form_page, payload(data={"your_name": ""}))
+        FormSubmission.objects.get().delete()
+        intake = FormIntake.objects.get()
+        assert (intake.data, intake.errors, intake.form_submission) == (None, None, None)
+        assert intake.reviewed_at is not None
+        assert intake.review_reason == "invalid_data"
+
+    def test_deleting_the_form_deletes_the_flagged_copies(self, form_page):
+        form_page.unpublish()
+        post(form_page, payload())
+        form_page.delete()  # Wagtail deletes the page's submissions with it
+        intake = FormIntake.objects.get()
+        assert (intake.data, intake.form_id) == (None, form_page.pk)
+
+
+class TestNulCharacters:
+    """PostgreSQL cannot store NUL in text or JSON; a submission with one is still stored."""
+
+    def test_nul_is_dropped_before_the_form_validates(self, form_page):
+        data = {"your_name": "Sa\u0000m", "email": "sam@example.com", "topics": ["Pro\u0000jects"]}
+        response = post(form_page, payload(data=data))
+        assert response.status_code == 201
+        assert response.json()["review"] is None
+        assert FormSubmission.objects.get().form_data["your_name"] == "Sam"
+        assert FormSubmission.objects.get().form_data["topics"] == ["Projects"]
+
+    def test_a_flagged_submission_is_stored_without_nul(self, form_page):
+        data = {"your_name": "", "email": "not\u0000an-email", "no\u0000te": "x"}
+        response = post(form_page, payload(data=data))
+        assert response.status_code == 201
+        assert response.json()["review"] == "invalid_data"
+        intake = FormIntake.objects.get()
+        assert intake.data == {"your_name": "", "email": "notan-email", "note": "x"}
+
+
+def raise_integrity_error(*args, **kwargs):
+    raise IntegrityError("insert or update violates a constraint")
+
+
+def test_a_concurrent_delivery_of_the_same_submission_is_a_duplicate(form_page, monkeypatch):
+    # The other delivery stored it between the first check and this insert.
+    stored = iter([False, True])
+    monkeypatch.setattr(forms_intake, "_already_stored", lambda submission_id: next(stored))
+    monkeypatch.setattr(forms_intake, "_store", raise_integrity_error)
+    response = post(form_page, payload())
+    assert response.status_code == 200
+    assert response.json()["status"] == "duplicate"
+
+
+def test_any_other_integrity_error_is_retried(form_page, monkeypatch):
+    # Say the form page was deleted mid-request (PostgreSQL checks the foreign
+    # key at commit): acknowledging it as a duplicate would lose it.
+    monkeypatch.setattr(forms_intake, "_store", raise_integrity_error)
+    response = post(form_page, payload())
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "server_error"
+    assert not FormIntake.objects.exists()
+
 
 @pytest.mark.parametrize(
     "body",
@@ -326,6 +388,9 @@ class TestReviewAdmin:
         assert flagged.reviewed_at is not None
         assert flagged.reviewed_by.is_superuser
         assert not FormIntake.to_review().exists()
+        # The copy of the visitor's data goes; the id stays for idempotency.
+        assert (flagged.data, flagged.errors) == (None, None)
+        assert flagged.form_submission is not None
 
     def test_the_dashboard_says_how_many_need_a_look(self, flagged, admin_client):
         content = admin_client.get("/admin/").content.decode()
@@ -344,3 +409,28 @@ class TestReviewAdmin:
         flagged.refresh_from_db()
         assert flagged.reviewed_at is None
         assert self.URL not in client.get("/admin/").content.decode()
+
+
+class TestUnusableNotificationAddresses:
+    """An address the website leaves out means lost leads: every editor sees it."""
+
+    @pytest.fixture
+    def broken(self, form_page):
+        # Stored without the admin's validation (an import, a script).
+        FormPage.objects.filter(pk=form_page.pk).update(
+            to_address="ops@[192.0.2.1], hello@example.com"
+        )
+        return form_page
+
+    def test_the_dashboard_lists_them(self, broken, admin_client):
+        content = admin_client.get("/admin/").content.decode()
+        assert "Some form notifications cannot be sent." in content
+        assert "ops@[192.0.2.1]" in content
+        assert f"/admin/pages/{broken.pk}/edit/" in content
+
+    def test_the_deployments_page_lists_them(self, broken, admin_client):
+        response = admin_client.get("/admin/deployments/")
+        assert response.context["unusable_addresses"] == [(broken, ["ops@[192.0.2.1]"])]
+
+    def test_nothing_is_shown_when_every_address_works(self, form_page, admin_client):
+        assert "Some form notifications" not in admin_client.get("/admin/").content.decode()

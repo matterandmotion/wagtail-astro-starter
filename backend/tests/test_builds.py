@@ -45,7 +45,7 @@ class TestScheduling:
 
         assert deployment.status == Status.SCHEDULED
         [result] = trigger_tasks(dummy_tasks)
-        assert result.args == [deployment.pk]
+        assert result.args == [deployment.pk, 0]
         delay = result.task.run_after - before
         assert datetime.timedelta(seconds=59) < delay < datetime.timedelta(seconds=62)
 
@@ -221,7 +221,8 @@ class TestTriggerRetries:
             "The deploy hook call failed (HTTP 429); trying again in 1 min."
         )
         retry = trigger_tasks(dummy_tasks)[-1]
-        assert retry.args == [deployment.pk]
+        # The retry task is for the second call, after one failed attempt.
+        assert retry.args == [deployment.pk, 1]
         delay = retry.task.run_after - before
         assert datetime.timedelta(seconds=59) < delay < datetime.timedelta(seconds=62)
 
@@ -230,13 +231,15 @@ class TestTriggerRetries:
         deployment = builds.schedule_build(reason="Content changed", immediate=True)
 
         delays = []
+        args = [deployment.pk, 0]
         for _ in range(4):
             before = timezone.now()
             count = len(trigger_tasks(dummy_tasks))
-            builds.run_deployment(deployment.pk)
+            builds.run_deployment(*args)
             if len(trigger_tasks(dummy_tasks)) > count:
-                delay = trigger_tasks(dummy_tasks)[-1].task.run_after - before
-                delays.append(round(delay.total_seconds() / 60))
+                retry = trigger_tasks(dummy_tasks)[-1]
+                args = retry.args
+                delays.append(round((retry.task.run_after - before).total_seconds() / 60))
 
         assert delays == [1, 5, 15]
         deployment.refresh_from_db()
@@ -253,12 +256,58 @@ class TestTriggerRetries:
         standard_page(home, "Team")
 
         hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
-        builds.run_deployment(deployment.pk)
+        builds.run_deployment(deployment.pk, 1)
 
         deployment.refresh_from_db()
         assert deployment.status == Status.QUEUED
         assert deployment.trigger_attempts == 2
         assert deployment.changed_paths == ["/about/", "/team/"]
+
+    def test_a_stale_task_does_not_cut_the_retry_delay_short(self, hook, dummy_tasks):
+        # Scheduled (a debounced task queued), then "Rebuild now" fails and waits to retry.
+        hook(requests.ConnectionError("down"))
+        deployment = builds.schedule_build(reason="Content changed")
+        builds.run_deployment(deployment.pk, 0)
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+
+        # The debounced task fires a minute later, before the retry is due.
+        builds.run_deployment(deployment.pk, 0)
+        deployment.refresh_from_db()
+        assert deployment.status == Status.RETRYING
+        assert len(hook.calls) == 1
+
+        # The retry task, queued for the second call, triggers the build.
+        builds.run_deployment(*trigger_tasks(dummy_tasks)[-1].args)
+        deployment.refresh_from_db()
+        assert deployment.status == Status.QUEUED
+        assert len(hook.calls) == 2
+
+    def test_a_newer_deployment_replaces_one_waiting_to_retry(self, home, hook, dummy_tasks):
+        hook(requests.ConnectionError("down"))
+        standard_page(home, "About")
+        waiting = builds.schedule_build(reason="Content changed", immediate=True)
+        builds.run_deployment(waiting.pk, 0)
+        Deployment.objects.filter(pk=waiting.pk).update(full_rebuild=True)
+        standard_page(home, "Team")
+        newer = builds.schedule_build(reason="More changes")
+        assert newer.pk != waiting.pk
+
+        hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))
+        builds.run_deployment(newer.pk, 0)
+
+        waiting.refresh_from_db()
+        newer.refresh_from_db()
+        assert waiting.status == Status.SUPERSEDED
+        assert waiting.is_finished
+        assert waiting.message == f"Included in a newer deployment (#{newer.pk})."
+        assert newer.status == Status.QUEUED
+        # Its changes are announced after the newer build, and its full rebuild carries over.
+        assert newer.changed_paths == ["/about/", "/team/"]
+        assert newer.full_rebuild is True
+
+        # Its retry task finds nothing left to do.
+        builds.run_deployment(waiting.pk, 1)
+        assert len(hook.calls) == 2
 
     def test_lost_retries_are_given_up(self):
         deployment = Deployment.objects.create(
