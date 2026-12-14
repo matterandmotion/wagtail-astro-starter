@@ -28,10 +28,10 @@ dev = [
 package = false
 
 [tool.uv.sources]
-# Developed in this repository (packages/wagtail-headless-seo). Once it is
-# published on PyPI, drop this source and pin the release in `dependencies`
-# instead, e.g. "wagtail-headless-seo>=0.1,<0.2".
-wagtail-headless-seo = { path = "../packages/wagtail-headless-seo", editable = true }
+# Pinned to a commit of its repository until 0.1.0 is on PyPI; then drop this
+# source and pin the release in `dependencies`, e.g.
+# "wagtail-headless-seo>=0.1,<0.2" (see docs/UPGRADING.md).
+wagtail-headless-seo = { git = "https://github.com/matterandmotion/wagtail-headless-seo", rev = "42d13a80037229e62c69fbb360b8cbb075f9657a" }
 
 [tool.ruff]
 target-version = "py314"

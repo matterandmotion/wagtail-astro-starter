@@ -172,8 +172,8 @@ ssh X@vps.example.com status
 A deploy fetches the repository, then for the commit:
 
 1. extracts `backend/`, `ops/` and, if the commit has one, `packages/` (Python
-   packages the backend installs from a local path, such as
-   `wagtail-headless-seo` until it is on PyPI) into `releases/<sha>`, runs
+   packages a site keeps in its own repository and installs from a local
+   path) into `releases/<sha>`, runs
    `uv sync --locked --no-dev` and precompiles the bytecode of `backend/` and
    `packages/`;
 2. runs `check --deploy`, `migrate`, `collectstatic` and `rebuild_snapshots`

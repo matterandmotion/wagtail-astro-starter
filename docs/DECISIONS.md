@@ -226,13 +226,15 @@ transactional email service now (another account per site, for no gain yet).
 robots.txt, IndexNow, go-live checklist) are useful beyond this starter and
 must work on every Wagtail LTS.
 
-**Decision.** `packages/wagtail-headless-seo` is a self-contained Wagtail app
-with its own tests and CI matrix (Wagtail 7.4 LTS and latest), to be
-published on PyPI. The backend installs it as an editable path source until
-then and configures it through `WAGTAIL_HEADLESS_SEO` and hooks.
+**Decision.** `wagtail-headless-seo` is a self-contained Wagtail app in its
+own repository ([matterandmotion/wagtail-headless-seo](https://github.com/matterandmotion/wagtail-headless-seo)), with its
+own tests and CI matrix (every Wagtail LTS and the latest release),
+published on PyPI. The backend configures it through `WAGTAIL_HEADLESS_SEO`
+and hooks.
 
-**Consequences.** The package never imports starter code. It versions
-independently once published (see [UPGRADING.md](UPGRADING.md)).
+**Consequences.** The package never imports starter code and versions
+independently; sites upgrade it like any dependency (see
+[UPGRADING.md](UPGRADING.md)).
 
 **Rejected.** Keeping it inside the backend (not reusable, not tested across
 Wagtail versions). CodeRed's `wagtail-seo` (renders templates; not headless).

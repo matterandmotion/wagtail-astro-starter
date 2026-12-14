@@ -55,7 +55,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "wagtail", specifier = ">=7.4.5,<7.5" },
     { name = "wagtail-headless-preview", specifier = ">=0.9,<0.10" },
-    { name = "wagtail-headless-seo", editable = "../packages/wagtail-headless-seo" },
+    { name = "wagtail-headless-seo", git = "https://github.com/matterandmotion/wagtail-headless-seo?rev=42d13a80037229e62c69fbb360b8cbb075f9657a" },
 ]
 
 [package.metadata.requires-dev]
@@ -837,19 +837,9 @@ wheels = [
 [[package]]
 name = "wagtail-headless-seo"
 version = "0.1.0"
-source = { editable = "../packages/wagtail-headless-seo" }
+source = { git = "https://github.com/matterandmotion/wagtail-headless-seo?rev=42d13a80037229e62c69fbb360b8cbb075f9657a#42d13a80037229e62c69fbb360b8cbb075f9657a" }
 dependencies = [
     { name = "wagtail" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "wagtail", specifier = ">=7.4" }]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=9.0" },
-    { name = "pytest-django", specifier = ">=4.11" },
-    { name = "ruff", specifier = ">=0.15" },
 ]
 
 [[package]]

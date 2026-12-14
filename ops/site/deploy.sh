@@ -186,9 +186,9 @@ build_release() {
   local -a paths=(backend ops) python=()
   rm -rf -- "$tmp" "${RELEASES:?}/$sha"
   mkdir -p -- "$tmp"
-  # packages/ holds Python packages the backend installs from a local path
-  # (uv sources), such as wagtail-headless-seo before it is on PyPI. A
-  # repository without it deploys the same way.
+  # packages/ holds Python packages a site keeps in its repository and the
+  # backend installs from a local path (uv sources). A repository without it
+  # deploys the same way.
   if git --git-dir="$REPO" cat-file -e "$sha:packages" 2>/dev/null; then
     paths+=(packages)
   fi

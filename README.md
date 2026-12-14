@@ -65,7 +65,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   Going live is a checklist in the admin and a full rebuild.
 - **SEO, GEO and AEO built in.** Page fields with previews, site settings,
   linked JSON-LD, robots.txt with AI crawler controls, llms.txt, sitemaps
-  and IndexNow, from the [`wagtail-headless-seo`](packages/wagtail-headless-seo/README.md)
+  and IndexNow, from the [`wagtail-headless-seo`](https://github.com/matterandmotion/wagtail-headless-seo)
   package. GA4, GTM and Meta Pixel by ID only, with an optional consent banner
   (off by default).
 - **Forms that never wait for the backend.** The Worker checks Turnstile,
@@ -87,7 +87,6 @@ frontend/                    Astro on Cloudflare Workers, pnpm (standalone proje
   src/pages/[...path].astro  every CMS page
   src/worker.ts              Worker entrypoint: media, queue consumers
   scripts/                   build wrapper, post-build gates, mock CMS
-packages/wagtail-headless-seo/  reusable SEO app (to be published on PyPI)
 contract/                    API contract and fixtures shared by both sides
 ops/                         VPS bootstrap, site provisioning, deploy, systemd, Nginx
 docs/                        architecture, decisions, deployment, runbooks, guides
@@ -157,7 +156,7 @@ a backend, `pnpm build:mock` builds against a mock CMS. See
 | [contract/README.md](contract/README.md) | the backend ↔ frontend API |
 | [ops/README.md](ops/README.md) | the VPS: setup, sites, deploys, backups |
 | [frontend/README.md](frontend/README.md) | the Worker, bindings, local preview |
-| [packages/wagtail-headless-seo/README.md](packages/wagtail-headless-seo/README.md) | the SEO package |
+| [wagtail-headless-seo](https://github.com/matterandmotion/wagtail-headless-seo) | the SEO package (its own repository) |
 | [AGENTS.md](AGENTS.md) | rules and checks for coding agents (and humans) |
 
 ## Version policy

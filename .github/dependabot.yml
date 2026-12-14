@@ -29,16 +29,6 @@ updates:
       backend:
         patterns: ["*"]
 
-  - package-ecosystem: uv
-    directory: /packages/wagtail-headless-seo
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 3
-    groups:
-      seo-package:
-        patterns: ["*"]
-
   # Astro and its adapter follow the latest release, majors included.
   - package-ecosystem: npm
     directory: /frontend
