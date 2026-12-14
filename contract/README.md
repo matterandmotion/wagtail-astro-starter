@@ -211,8 +211,12 @@ reason).
 http(s) URL. Cloudflare applies `_redirects` even when a page exists at the
 source, so the backend applies Wagtail's "the page wins" rule itself and
 leaves out (listing them for editors in the admin): redirects whose source is
-a live page path, self-loops, sources with a query string, targets that are
-not live pages or not web addresses. The frontend writes the items to
+a live page path or a path the website serves itself (reserved top-level
+paths, `/robots.txt`, `/llms.txt`, `/sitemap.xml`, `/sitemap-N.xml`,
+`/404.html`, and the IndexNow key file while live), self-loops, sources with a
+query string, targets that are not live pages or not web addresses.
+`/…/index.html` sources are allowed (Cloudflare serves pages at `/…/`). The
+redirects payload therefore also depends on the site status. The frontend writes the items to
 `_redirects` on every build and its `check:redirects` gate fails if a source
 would hide a built page or loop. More than 2,000 items fails the build
 (Cloudflare's static redirect limit).
@@ -266,7 +270,9 @@ Responses:
 | any other status, timeout, network error | — | retry |
 
 A correctly signed, well-formed submission is always stored, even if the
-form changed or was unpublished after the visitor submitted it.
+form changed or was unpublished after the visitor submitted it. NUL
+characters are removed before storing. A failed insert that did not store the
+submission answers `500` (retry), never "duplicate".
 
 `data` holds every field of the form: `""` when empty, `false` for an
 unchecked checkbox, `[]` for an empty multi-value field. JSON values map to
@@ -374,7 +380,9 @@ and never wider than `width`.
 `href` is a site path for internal pages and documents (documents are
 `/media/documents/…`), or an absolute `https:`, `http:`, `mailto:` or `tel:`
 URL. The backend normalises what editors type (spaces and non-ASCII
-percent-encoded, IDNA host names and mailto domains, no whitespace in `tel:`)
+percent-encoded; host names and mailto domains converted with IDNA UTS #46
+non-transitional rules, as browsers do, so `ß` and `ς` are kept; no whitespace
+in `tel:`; ports up to 65535)
 and validates with the same rules as the frontend, so an accepted value never
 fails a build. External links always carry a label. A link to a page that is
 not live, or a stored link that is no longer valid, is emitted as `null` (or
@@ -397,7 +405,8 @@ segments so the frontend can render them responsively.
 ```
 
 `format` is `fullwidth`, `left` or `right`. Embeds (oEmbed) are emitted as
-`html` segments.
+`html` segments; when the provider fails and no stored copy exists, an embed
+with an http(s) URL becomes a plain link and anything else is dropped.
 
 ### Blocks (StreamField)
 
@@ -454,7 +463,8 @@ The frontend fails the build on a block type it has no component for.
 - `fields` has at least one field for any form page published with the
   current backend; an empty list (older data) means no form is rendered.
 - `notification.to` addresses match the HTML5 email pattern with ASCII
-  (IDNA) domains; unusable stored addresses are left out.
+  (IDNA) domains and the local part exactly as entered; unusable stored
+  addresses are left out (and shown to editors in the admin).
 - `type` is one of Wagtail's form builder types: `singleline`, `multiline`,
   `email`, `number`, `url`, `checkbox`, `checkboxes`, `dropdown`,
   `multiselect`, `radio`, `date`, `datetime`, `hidden`.
