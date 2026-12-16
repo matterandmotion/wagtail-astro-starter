@@ -52,7 +52,7 @@ requires-dist = [
     { name = "django-tasks-db", specifier = ">=0.13,<0.14" },
     { name = "gunicorn", specifier = ">=23" },
     { name = "idna", specifier = ">=3.7,<4" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10,<4" },
     { name = "wagtail", specifier = ">=7.4.5,<7.5" },
     { name = "wagtail-headless-preview", specifier = ">=0.9,<0.10" },
     { name = "wagtail-headless-seo", specifier = ">=0.1,<0.2" },
