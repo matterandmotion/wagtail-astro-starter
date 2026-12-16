@@ -14,7 +14,9 @@ dependencies = [
     "gunicorn>=23",
     # International domain names the way browsers convert them (core.links).
     "idna>=3.7,<4",
-    "wagtail-headless-seo",
+    # Below 1.0 a minor release may break things: upgrade it deliberately,
+    # after reading its changelog (docs/UPGRADING.md).
+    "wagtail-headless-seo>=0.1,<0.2",
 ]
 
 [dependency-groups]
@@ -26,12 +28,6 @@ dev = [
 
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-# Pinned to a commit of its repository until 0.1.0 is on PyPI; then drop this
-# source and pin the release in `dependencies`, e.g.
-# "wagtail-headless-seo>=0.1,<0.2" (see docs/UPGRADING.md).
-wagtail-headless-seo = { git = "https://github.com/matterandmotion/wagtail-headless-seo", rev = "42d13a80037229e62c69fbb360b8cbb075f9657a" }
 
 [tool.ruff]
 target-version = "py314"

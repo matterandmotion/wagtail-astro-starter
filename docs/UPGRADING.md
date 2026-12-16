@@ -12,7 +12,7 @@ takes a starter release.
 | Python | the newest version the Wagtail LTS supports | 3.14 |
 | Astro, `@astrojs/cloudflare`, `cf` | **latest** release, pinned exactly | 7.5.1, 15.0.0, 1.1.0 |
 | Node | the LTS line the adapter needs (`frontend/.node-version`, `engines`) | 24 (≥ 24.22) |
-| `wagtail-headless-seo` | supports every Wagtail LTS and the latest release | 0.1.0 (git commit until it is on PyPI) |
+| `wagtail-headless-seo` | supports every Wagtail LTS and the latest release | 0.1.0 (`>=0.1,<0.2`) |
 | Other packages | latest compatible; a Wagtail package must support every LTS in use | |
 
 Dependabot opens one grouped pull request per ecosystem each week. It skips
@@ -163,17 +163,15 @@ the site repository deploys its backend.
 
 `wagtail-headless-seo` is developed in its own repository
 ([matterandmotion/wagtail-headless-seo](https://github.com/matterandmotion/wagtail-headless-seo)), with semantic versions, a
-changelog and trusted publishing to PyPI on `v*` tags. Until 0.1.0 is on
-PyPI, `backend/pyproject.toml` installs it from a pinned commit of that
-repository (a `[tool.uv.sources]` git entry). Once it is published:
+changelog and trusted publishing to PyPI on `v*` tags. The backend installs
+the PyPI release (`backend/pyproject.toml`).
 
-1. In `backend/pyproject.toml`, remove the `[tool.uv.sources]` entry and pin
-   the release, for example `"wagtail-headless-seo>=0.1,<0.2"` (while it is
-   below 1.0, a minor version may break things), then run `uv lock`.
-2. Upgrade it in sites like any dependency (Dependabot, or
-   `uv lock --upgrade-package wagtail-headless-seo`), after reading its
-   changelog. Its migrations run on deploy. If a release changes what it
-   serializes, bump `SERIALIZER_VERSION` in the starter.
+Upgrade it in sites like any dependency (Dependabot, or
+`uv lock --upgrade-package wagtail-headless-seo`), after reading its
+changelog. While it is below 1.0 a minor release may break things, so moving
+to the next minor (`<0.2` to `<0.3`) is a deliberate change to the range. Its
+migrations run on deploy. If a release changes what it serializes, bump
+`SERIALIZER_VERSION` in the starter.
 
 ## Release-specific steps
 
