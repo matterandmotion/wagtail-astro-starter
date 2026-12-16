@@ -59,8 +59,9 @@ backend checks from [AGENTS.md](../AGENTS.md).
    `wagtail>=8.3,<8.4`), check that every third-party package
    (wagtail-headless-preview, django-tasks, django-storages) supports the new
    LTS, and run `uv lock`.
-3. Add the new LTS to the SEO package's CI matrix (`.github/workflows/ci.yml`
-   and the package's own workflow) and make it pass there first.
+3. Make `wagtail-headless-seo` support the new LTS first: add it to the CI
+   matrix in its own repository, make it pass, release it, and take that
+   release here.
 4. Run the backend checks, including
    `makemigrations --check --dry-run`. New migrations from Wagtail run on
    deploy; any of your own must keep working with the previous release's code
@@ -177,5 +178,9 @@ migrations run on deploy. If a release changes what it serializes, bump
 
 Each starter release adds its entry here, newest first: anything an
 operator must do by hand when rolling that release out (re-running
-`ops/host/bootstrap.sh`, new secrets, one-off commands). There is no release
-yet.
+`ops/host/bootstrap.sh`, new secrets, one-off commands).
+
+### v0.1.0
+
+First release. Nothing to do by hand: set up the VPS and each site as
+described in [DEPLOYMENT.md](DEPLOYMENT.md).
