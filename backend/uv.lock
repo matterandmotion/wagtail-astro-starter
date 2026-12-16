@@ -55,7 +55,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "wagtail", specifier = ">=7.4.5,<7.5" },
     { name = "wagtail-headless-preview", specifier = ">=0.9,<0.10" },
-    { name = "wagtail-headless-seo", git = "https://github.com/matterandmotion/wagtail-headless-seo?rev=42d13a80037229e62c69fbb360b8cbb075f9657a" },
+    { name = "wagtail-headless-seo", specifier = ">=0.1,<0.2" },
 ]
 
 [package.metadata.requires-dev]
@@ -837,9 +837,13 @@ wheels = [
 [[package]]
 name = "wagtail-headless-seo"
 version = "0.1.0"
-source = { git = "https://github.com/matterandmotion/wagtail-headless-seo?rev=42d13a80037229e62c69fbb360b8cbb075f9657a#42d13a80037229e62c69fbb360b8cbb075f9657a" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "wagtail" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/42/e2/fbc0c48cc5bceb3051f09b9b48d608410f30e1bae0d72d475737ebb294ce/wagtail_headless_seo-0.1.0.tar.gz", hash = "sha256:f4abda6197ffb98c7470bb034c4e9f027aacb6a871e11a8ea634bcfef4764b48", size = 58196, upload-time = "2026-12-16T13:32:46.297Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/31/cd8885748ad63e0a5fac7ed87552bffee5e18156a7a2083569291fd02168/wagtail_headless_seo-0.1.0-py3-none-any.whl", hash = "sha256:9a4b3e3a455d9ae80b3e74c3c52d196f116398462c3aa236530087177ee7fcfa", size = 54321, upload-time = "2026-12-16T13:32:45.169Z" },
 ]
 
 [[package]]
