@@ -34,6 +34,7 @@ def run_due_tasks() -> bool:
         startup_delay=False,
         max_tasks=None,
         worker_id=get_random_id(),
+        excluded_queue_names=[],
     )
     # As with db_worker, a stop request lets the task in hand finish.
     previous = {signum: signal.getsignal(signum) for signum in STOP_SIGNALS}

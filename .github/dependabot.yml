@@ -1,9 +1,11 @@
-# Weekly, one grouped pull request per ecosystem. A short cooldown skips
-# releases that are only days old (security updates are not delayed).
+# Weekly, one grouped pull request per ecosystem, into dev (changes reach main
+# through the next dev -> main pull request). A short cooldown skips releases
+# that are only days old (security updates are not delayed).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     cooldown:
@@ -16,6 +18,7 @@ updates:
   # the next LTS is a deliberate upgrade, not a Dependabot bump.
   - package-ecosystem: uv
     directory: /backend
+    target-branch: dev
     schedule:
       interval: weekly
     cooldown:
@@ -30,12 +33,20 @@ updates:
         patterns: ["*"]
 
   # Astro and its adapter follow the latest release, majors included.
+  # @types/node follows the Node line in .node-version, and TypeScript moves to
+  # a new major only once `astro check` supports it: both are deliberate bumps.
   - package-ecosystem: npm
     directory: /frontend
+    target-branch: dev
     schedule:
       interval: weekly
     cooldown:
       default-days: 3
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       frontend:
         patterns: ["*"]
