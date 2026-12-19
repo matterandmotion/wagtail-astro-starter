@@ -314,6 +314,12 @@ Cloudflare transforms each URL on its first request and caches the result.
 The build writes URLs only; it never downloads a file. With
 `IMAGE_TRANSFORMS=off` (local development) plain `/media/` URLs are used.
 
+Originals are at most 2560 × 2560 pixels, the widest the frontend shows: the
+admin's image form (`core/images.py`) refuses larger uploads, reading the size
+from the file header so huge scans are never decoded, and its messages link
+to `IMAGE_RESIZE_TOOL_URL`. Images created in code (demo content, tests)
+bypass the form.
+
 ## Previews
 
 Wagtail's preview panel (wagtail-headless-preview) loads
