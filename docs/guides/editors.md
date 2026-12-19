@@ -35,8 +35,11 @@ anything starting with `_`.
   override it with its own *Alternative text* for that context.
 - Set the **focal point** on images that will be cropped (cards, social
   images): crops are centred on it.
-- Upload the best original you have (up to 50 MB). The website creates every
-  size it needs on demand; you never resize images yourself.
+- Images can be at most **2560 × 2560 pixels** and 50 MB: the website never
+  shows anything larger. Bigger files (camera originals, drone shots, scans)
+  are refused, and the message links to a tool to resize them, by default
+  https://image-optimizer.matterandmotion.studio/. Resize them there, then
+  upload again. The website creates every smaller size it needs on demand.
 - Documents can be PDF, DOCX, XLSX, PPTX, KEY, ODT, RTF, TXT, CSV or ZIP
   files, up to 50 MB.
 
