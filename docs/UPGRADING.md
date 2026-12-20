@@ -181,6 +181,12 @@ Each starter release adds its entry here, newest first: anything an
 operator must do by hand when rolling that release out (re-running
 `ops/host/bootstrap.sh`, new secrets, one-off commands).
 
+### v0.2.1
+
+Image uploads are limited to 20 MB, down from 50 MB
+(`WAGTAILIMAGES_MAX_UPLOAD_SIZE`); documents stay at 50 MB. Images already in
+a site's library are not changed. Nothing to do by hand.
+
 ### v0.2.0
 
 The admin refuses image uploads wider or taller than 2560 pixels, and its
