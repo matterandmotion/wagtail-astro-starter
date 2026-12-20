@@ -110,7 +110,8 @@ below say when.
    output, going live rebuilds everything.
 3. The contract fixtures are committed; any `SCHEMA_VERSION` or
    `SERIALIZER_VERSION` bump is intended and noted.
-4. The release-specific steps below are written.
+4. The release-specific steps below are written, and `version` in
+   `backend/pyproject.toml` is the release's (then `uv lock`).
 5. Tag the commit on `main` as `vX.Y.Z`. (The starter has no `DEPLOY_HOST`,
    so the deploy workflow does nothing there.)
 
@@ -179,6 +180,14 @@ migrations run on deploy. If a release changes what it serializes, bump
 Each starter release adds its entry here, newest first: anything an
 operator must do by hand when rolling that release out (re-running
 `ops/host/bootstrap.sh`, new secrets, one-off commands).
+
+### v0.2.0
+
+The admin refuses image uploads wider or taller than 2560 pixels, and its
+messages link to a resizing tool (`IMAGE_UPLOAD_MAX_SIDE` and
+`IMAGE_RESIZE_TOOL_URL` in `backend/config/settings/base.py`; change the URL
+there if a site should point elsewhere). Images already in a site's library
+are not changed. Nothing to do by hand.
 
 ### v0.1.0
 
