@@ -97,7 +97,7 @@ class TestUploadLimit:
 
     def test_the_help_text_states_the_limit_and_the_tool(self):
         help_text = upload_form(png((10, 10))).fields["file"].help_text
-        assert "Maximum filesize: 50.0" in help_text
+        assert "Maximum filesize: 20.0" in help_text
         assert "Maximum size: 2560 × 2560 pixels." in help_text
         assert f"Resize larger images first, for example with {TOOL}." in help_text
 
