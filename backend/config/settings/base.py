@@ -139,6 +139,12 @@ WAGTAILREDIRECTS_AUTO_CREATE = True
 WAGTAILIMAGES_EXTENSIONS = ["avif", "gif", "jpg", "jpeg", "png", "webp"]
 # Uploads pass through Cloudflare, which rejects request bodies over 100 MB.
 WAGTAILIMAGES_MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+# The admin refuses images wider or taller than IMAGE_UPLOAD_MAX_SIDE (the
+# widest image the frontend shows, MAX_WIDTH in frontend/src/lib/images.ts),
+# and its messages point editors to IMAGE_RESIZE_TOOL_URL (empty: no link).
+WAGTAILIMAGES_IMAGE_FORM_BASE = "core.images.ImageForm"
+IMAGE_UPLOAD_MAX_SIDE = 2560
+IMAGE_RESIZE_TOOL_URL = "https://image-optimizer.matterandmotion.studio/"
 WAGTAILDOCS_MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 # Documents are served straight from R2 by the site's Worker; there is no
 # Django view in front of them.

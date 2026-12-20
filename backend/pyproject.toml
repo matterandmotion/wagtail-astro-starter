@@ -50,6 +50,9 @@ select = [
 ignore = [
     "RUF012",  # Django and Wagtail use mutable class attributes (panels, Meta) by design
 ]
+# Editor-facing sizes are written "2560 × 2560", like the social image help
+# text ("1200 × 630").
+allowed-confusables = ["×"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["config", "core", "headless", "pages", "site_settings", "users"]
