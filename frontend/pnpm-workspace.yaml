@@ -3,3 +3,9 @@ allowBuilds:
   # Its postinstall verifies (and if needed fetches) the platform binary used
   # for prerendering and local preview.
   workerd: true
+overrides:
+  # Astro 7.5.3 and its Vite plugin need rolldown 1.5.x, and Vite 8.4.6 moved to
+  # rolldown 1.6: two rolldown versions in one build fail it. Remove this once
+  # an Astro release supports the newer rolldown (its Dependabot update fails
+  # CI until then).
+  vite: 8.4.5
