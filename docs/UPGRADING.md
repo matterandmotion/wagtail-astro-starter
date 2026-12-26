@@ -181,6 +181,13 @@ Each starter release adds its entry here, newest first: anything an
 operator must do by hand when rolling that release out (re-running
 `ops/host/bootstrap.sh`, new secrets, one-off commands).
 
+### v0.2.2
+
+Astro 7.5.3, with Vite pinned at 8.4.5 (an override in
+`frontend/pnpm-workspace.yaml`) so only one rolldown version is installed.
+Once the site is deployed, run **Full rebuild** once (admin › Deployments),
+as after every Astro upgrade.
+
 ### v0.2.1
 
 Image uploads are limited to 20 MB, down from 50 MB
