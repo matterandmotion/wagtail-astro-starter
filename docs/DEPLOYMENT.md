@@ -9,7 +9,7 @@ document ties it to Cloudflare and the admin. How the parts work is in
 
 | Name | Example | Rules |
 | --- | --- | --- |
-| site name (Linux user, database, ops scripts) | `example_co` | lowercase letters, digits, `_`; starts with a letter |
+| site name (Linux user, database, ops scripts) | `example_co` | lowercase letters, digits, `_`; starts with a letter; at most 31 characters |
 | Worker name (`SITE` in `frontend/cloudflare.config.ts`) | `example-co` | also prefixes the bucket and queues |
 | CMS domain (proxied through Cloudflare) | `cms.example.com` | |
 | staging host (on the agency's zone) | `example-co.staging.agency.example` | |
@@ -44,7 +44,17 @@ Then edit the per-site block at the top of `frontend/cloudflare.config.ts`:
   While it is empty, every build of a site with a form warns (the
   submissions are then only kept in R2); set it before the site goes live.
 
-Commit and push. Nothing else in the repository is site-specific.
+Commit and push. Two other places carry the starter's own values:
+
+- `.github/dependabot.yml` opens its weekly pull requests against a `dev`
+  branch. Create one (`git push origin main:dev`), or change every
+  `target-branch` to `main`; without the branch Dependabot opens nothing.
+- `IMAGE_RESIZE_TOOL_URL` in `backend/config/settings/base.py` points at the
+  starter authors' image resizing tool, which the admin links to when an
+  image is too large. Change it there to point elsewhere, or set it to `""`
+  for no link.
+
+Nothing else in the repository is site-specific.
 
 ## 2. Cloudflare: storage, queues, email, Turnstile
 
@@ -73,8 +83,8 @@ Log in once with `npx cf auth login` (from `frontend/`), then:
 3. **R2 API token** for the backend: R2 › Manage API tokens › create a token
    with *Object Read & Write* on that bucket only. Note the access key ID, the
    secret access key and the account ID.
-4. **Queues**, both created explicitly (the dead-letter queue is not a
-   binding, so a deploy does not create it):
+4. **Queues**, both created explicitly before the first deploy (the Worker
+   binds and consumes both):
    `npx cf queues create --queue-name example-co-forms` and
    `npx cf queues create --queue-name example-co-forms-dlq`
 5. **Email Service**: onboard the domain of `FORMS_FROM_EMAIL`. Sending to
@@ -142,8 +152,8 @@ first if it is new). In short:
 3. Run the first build. It must pass (the backend is up and has a home page).
    A warning about missing Worker secrets during prerendering is harmless.
 4. **Worker secrets** (Settings › Variables and Secrets, or
-   `npx cf workers secrets update <NAME> --worker example-co --text …`; the
-   CLI form leaves the value in your shell history):
+   `npx cf workers secrets update <NAME> --worker example-co --type secret_text --text …`;
+   the CLI form leaves the value in your shell history):
 
    | Secret | Value |
    | --- | --- |
