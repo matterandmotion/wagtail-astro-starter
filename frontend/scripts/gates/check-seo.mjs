@@ -2,11 +2,15 @@
 // Head metadata and indexing rules. The site status comes from the content
 // sync record, never from the output being checked.
 //   staging: every page noindex, X-Robots-Tag noindex on every host, no trackers
-//            (no tracker hosts, tracking config or module, or configured ids)
+//            (no tracker hosts, tracking config or module, or configured ids),
+//            no verification metas, no Sitemap: line in robots.txt, no IndexNow
+//            key in the globals and no key file in the output
 //   live:    not every page noindex, no X-Robots-Tag noindex on the production
-//            host, noindex on every other host (aliases, preview hosts)
+//            host, noindex on every other host (aliases, preview hosts), a
+//            Sitemap: line in robots.txt
 //   always:  exactly one title, description, canonical (absolute) and robots
-//            meta per page, and one JSON-LD script with a parseable @graph
+//            meta per page, one JSON-LD script with a parseable @graph, and a
+//            robots.txt
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readGlobalsFacts } from './lib/facts.mjs';
@@ -17,6 +21,12 @@ import { ASSETS_DIR, SYNC_FACTS_DIR } from '../lib/paths.mjs';
 const TRACKER_HOSTS = ['googletagmanager.com', 'connect.facebook.net', 'facebook.com/tr'];
 /** What src/components/Tracking.astro renders: its config script and its module. */
 const TRACKING_MARKERS = ['id="tracking-config"', 'Tracking.astro_astro_type_script'];
+/** The metas verificationMetas() in src/lib/seo.ts renders (a test keeps them equal). */
+export const VERIFICATION_METAS = ['google-site-verification', 'msvalidate.01', 'facebook-domain-verification'];
+/** A top-level file IndexNow could read as a key file: /{key}.txt, in the key format the schema enforces. */
+const KEY_FILE = /^\/([A-Za-z0-9-]{8,128})\.txt$/;
+/** Field names in robots.txt are case-insensitive. */
+const SITEMAP_LINE = /^[ \t]*sitemap[ \t]*:/im;
 
 /** Every inline script's text, whatever its type. */
 function allScripts(/** @type {string} */ html) {
@@ -40,12 +50,35 @@ function trackerIn(html, tracking) {
   if (pixel && new RegExp(`\\b${pixel}\\b`).test(allScripts(html))) return `Meta Pixel ${pixel}`;
   return null;
 }
+
+/**
+ * IndexNow key files in the output: the file named after the key in the sync
+ * record, and any other /{name}.txt that holds just its own name, which is
+ * how IndexNow verifies a key (a file added to public/ by hand, say).
+ * @param {string} assetsDir
+ * @param {string[]} files
+ * @param {string | null} key
+ */
+async function indexNowKeyFiles(assetsDir, files, key) {
+  const found = [];
+  for (const file of files) {
+    const name = KEY_FILE.exec(file)?.[1];
+    if (name && (name === key || (await readFile(join(assetsDir, file), 'utf8')).trim() === name)) found.push(file);
+  }
+  return found;
+}
+
 /** Stands for every host that is not the production host. */
 const OTHER_HOST = 'https://other-host.invalid/';
 
 /** @param {{ assetsDir?: string, factsDir?: string }} [options] */
 export async function checkSeo({ assetsDir = ASSETS_DIR, factsDir = SYNC_FACTS_DIR } = {}) {
-  const { status, production_url: productionUrl, tracking = {} } = await readGlobalsFacts(factsDir);
+  const {
+    status,
+    production_url: productionUrl,
+    tracking = {},
+    indexnow_key: indexNowKey = null,
+  } = await readGlobalsFacts(factsDir);
   const staging = status === 'staging';
   const files = await listSiteFiles(assetsDir);
   const pages = files.filter((file) => file.endsWith('.html'));
@@ -92,7 +125,8 @@ export async function checkSeo({ assetsDir = ASSETS_DIR, factsDir = SYNC_FACTS_D
     if (staging) {
       const tracker = trackerIn(html, tracking);
       if (tracker) fail(`staging page loads a tracker (${tracker})`);
-      if (named('google-site-verification').length > 0) fail('staging page has a verification meta');
+      const verification = VERIFICATION_METAS.filter((name) => named(name).length > 0);
+      if (verification.length > 0) fail(`staging page has a verification meta (${verification.join(', ')})`);
     }
   }
 
@@ -113,6 +147,21 @@ export async function checkSeo({ assetsDir = ASSETS_DIR, factsDir = SYNC_FACTS_D
     // Host rules need https without a port; src/lib/outputs.ts leaves other production URLs without the rule.
     if (production.protocol === 'https:' && production.port === '' && !noindexAt(OTHER_HOST)) {
       errors.push(`_headers: hosts other than ${production.host} need "X-Robots-Tag: noindex"`);
+    }
+  }
+
+  if (files.includes('/robots.txt')) {
+    const sitemapLine = SITEMAP_LINE.test(await readFile(join(assetsDir, 'robots.txt'), 'utf8'));
+    if (staging && sitemapLine) errors.push('robots.txt: staging must not have a "Sitemap:" line');
+    if (!staging && !sitemapLine) errors.push('robots.txt: a live site needs its "Sitemap:" line');
+  } else {
+    errors.push('robots.txt is missing');
+  }
+
+  if (staging) {
+    if (indexNowKey) errors.push('the globals carry an IndexNow key in staging');
+    for (const file of await indexNowKeyFiles(assetsDir, files, indexNowKey)) {
+      errors.push(`${file}: staging serves an IndexNow key file`);
     }
   }
 

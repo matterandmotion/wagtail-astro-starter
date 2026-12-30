@@ -7,7 +7,9 @@ import { SYNC_FACTS_DIR } from '../../lib/paths.mjs';
 
 /**
  * @typedef {{ ga4: string | null, gtm: string | null, meta_pixel: string | null }} TrackingFacts
- * @typedef {{ status: 'staging' | 'live', production_url: string, tracking?: TrackingFacts }} GlobalsFacts
+ * @typedef {{
+ *   status: 'staging' | 'live', production_url: string, tracking?: TrackingFacts, indexnow_key?: string | null
+ * }} GlobalsFacts
  * @typedef {{ entries: { id: string, hash: string, path: string, type: string }[] }} PagesFacts
  */
 

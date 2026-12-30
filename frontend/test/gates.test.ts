@@ -6,9 +6,11 @@ import { checkAssets } from '../scripts/gates/check-assets.mjs';
 import { checkBundle } from '../scripts/gates/check-bundle.mjs';
 import { checkLinks } from '../scripts/gates/check-links.mjs';
 import { checkRedirects } from '../scripts/gates/check-redirects.mjs';
-import { checkSeo } from '../scripts/gates/check-seo.mjs';
+import { checkSeo, VERIFICATION_METAS } from '../scripts/gates/check-seo.mjs';
 import { effectiveHeaders } from '../scripts/gates/lib/headers.mjs';
 import { findTags, scriptContents } from '../scripts/gates/lib/html.mjs';
+import { verificationMetas } from '../src/lib/seo.ts';
+import { fixtureGlobals } from './helpers.ts';
 
 let root: string;
 let assetsDir: string;
@@ -35,6 +37,8 @@ function page({
 
 const STAGING_HEADERS = '/*\n  X-Robots-Tag: noindex, nofollow\n/_astro/*\n  Cache-Control: immutable\n';
 const LIVE_HEADERS = '/*\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\nhttps://www.example.com/*\n  ! X-Robots-Tag\n';
+const STAGING_ROBOTS = 'User-agent: *\nAllow: /\n';
+const LIVE_ROBOTS = 'User-agent: *\nAllow: /\n\nSitemap: https://www.example.com/sitemap.xml\n';
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'gates-'));
@@ -169,6 +173,13 @@ describe('_headers evaluation', () => {
 });
 
 describe('check:seo', () => {
+  beforeEach(() => put(assetsDir, 'robots.txt', STAGING_ROBOTS));
+
+  async function goLive(productionUrl = 'https://www.example.com') {
+    await put(factsDir, 'globals.json', JSON.stringify({ status: 'live', production_url: productionUrl }));
+    await put(assetsDir, 'robots.txt', LIVE_ROBOTS);
+  }
+
   it('passes a staging site where every page is noindex', async () => {
     await put(assetsDir, 'about/index.html', page());
     expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual([]);
@@ -206,8 +217,55 @@ describe('check:seo', () => {
     ]);
   });
 
+  it('fails a staging page with any verification meta the site can render', async () => {
+    const [google, bing, facebook] = VERIFICATION_METAS;
+    await put(assetsDir, 'a/index.html', page({ head: `<meta name="${google}" content="t">` }));
+    await put(assetsDir, 'b/index.html', page({ head: `<meta name="${bing}" content="t"><meta name="${facebook}" content="t">` }));
+    const { errors } = await checkSeo({ assetsDir, factsDir });
+    expect(errors).toEqual([
+      '/a/index.html: staging page has a verification meta (google-site-verification)',
+      '/b/index.html: staging page has a verification meta (msvalidate.01, facebook-domain-verification)',
+    ]);
+  });
+
+  it('knows every verification meta the site renders', () => {
+    const live = fixtureGlobals((globals) => {
+      globals.site.status = 'live';
+      globals.seo.verification = { google: 'g', bing: 'b', facebook: 'f' };
+    });
+    expect(verificationMetas(live).map((meta) => meta.name)).toEqual(VERIFICATION_METAS);
+  });
+
+  it('fails a staging site that advertises its sitemap or has an IndexNow key', async () => {
+    await put(
+      factsDir,
+      'globals.json',
+      JSON.stringify({ status: 'staging', production_url: 'https://www.example.com', indexnow_key: 'a1b2c3d4e5f6a7b8' }),
+    );
+    await put(assetsDir, 'robots.txt', 'User-agent: *\nAllow: /\n\nsitemap: https://www.example.com/sitemap.xml\n');
+    await put(assetsDir, 'a1b2c3d4e5f6a7b8.txt', 'a1b2c3d4e5f6a7b8');
+    // A key file added by hand, under a key the CMS does not know.
+    await put(assetsDir, '0123456789abcdef.txt', '0123456789abcdef\n');
+    // Text files that are not key files.
+    await put(assetsDir, 'llms.txt', '# Example Co\n');
+    await put(assetsDir, 'release-notes.txt', 'v1\n');
+    await put(assetsDir, 'docs/fedcba9876543210.txt', 'fedcba9876543210');
+    const { errors } = await checkSeo({ assetsDir, factsDir });
+    expect(errors).toEqual([
+      'robots.txt: staging must not have a "Sitemap:" line',
+      'the globals carry an IndexNow key in staging',
+      '/0123456789abcdef.txt: staging serves an IndexNow key file',
+      '/a1b2c3d4e5f6a7b8.txt: staging serves an IndexNow key file',
+    ]);
+  });
+
+  it('fails a site without robots.txt', async () => {
+    await rm(join(assetsDir, 'robots.txt'));
+    expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual(['robots.txt is missing']);
+  });
+
   it('fails a live site where every page is noindex or the noindex header remains', async () => {
-    await put(factsDir, 'globals.json', JSON.stringify({ status: 'live', production_url: 'https://www.example.com' }));
+    await goLive();
     await put(assetsDir, 'about/index.html', page());
     const { errors, notes } = await checkSeo({ assetsDir, factsDir });
     expect(errors).toEqual([
@@ -218,14 +276,22 @@ describe('check:seo', () => {
   });
 
   it('passes a live site with indexable pages, noindex only off the production host', async () => {
-    await put(factsDir, 'globals.json', JSON.stringify({ status: 'live', production_url: 'https://www.example.com' }));
+    await goLive();
     await put(assetsDir, '_headers', LIVE_HEADERS);
     await put(assetsDir, 'about/index.html', page({ robots: 'index, follow' }));
     expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual([]);
   });
 
+  it('fails a live site whose robots.txt does not advertise the sitemap', async () => {
+    await goLive();
+    await put(assetsDir, '_headers', LIVE_HEADERS);
+    await put(assetsDir, 'about/index.html', page({ robots: 'index, follow' }));
+    await put(assetsDir, 'robots.txt', STAGING_ROBOTS);
+    expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual(['robots.txt: a live site needs its "Sitemap:" line']);
+  });
+
   it('fails a live site whose other hosts are indexable', async () => {
-    await put(factsDir, 'globals.json', JSON.stringify({ status: 'live', production_url: 'https://www.example.com' }));
+    await goLive();
     await put(assetsDir, '_headers', '/*\n  X-Content-Type-Options: nosniff\n');
     await put(assetsDir, 'about/index.html', page({ robots: 'index, follow' }));
     expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual([
@@ -234,7 +300,7 @@ describe('check:seo', () => {
   });
 
   it('accepts a live site whose production URL cannot have a host rule', async () => {
-    await put(factsDir, 'globals.json', JSON.stringify({ status: 'live', production_url: 'https://www.example.com:8443' }));
+    await goLive('https://www.example.com:8443');
     await put(assetsDir, '_headers', '/*\n  X-Content-Type-Options: nosniff\n');
     await put(assetsDir, 'about/index.html', page({ robots: 'index, follow' }));
     expect((await checkSeo({ assetsDir, factsDir })).errors).toEqual([]);

@@ -90,6 +90,8 @@ export function globalsLoader(): Loader {
         production_url: site.production_url,
         // check:seo fails a staging page that contains any of these.
         tracking: { ga4: tracking.ga4, gtm: tracking.gtm, meta_pixel: tracking.meta_pixel },
+        // check:seo fails a staging build with a key, and finds its key file by name.
+        indexnow_key: globals.seo.indexnow_key,
       });
     },
   };

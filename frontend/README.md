@@ -186,6 +186,17 @@ stopped build is not retried. The gates: `check:links`, `check:redirects`
 `…/index.html` address, or loop; one hiding a `public/` file only warns),
 `check:assets`, `check:seo`, `check:bundle`.
 
+`check:seo` reads the site status from the content sync record, never from
+the output it checks. Every page needs one title, description, canonical,
+robots meta and JSON-LD graph, and there must be a `robots.txt`. In staging
+it fails an indexable page, a host without `X-Robots-Tag: noindex`, a tracker
+(its host, the tracking component or an id set in the CMS), a verification
+meta (Google, Bing, Facebook), a `Sitemap:` line in `robots.txt`, an IndexNow
+key in the globals and any IndexNow key file in the output. On a live site it
+fails when every page is noindex, when the production host gets
+`X-Robots-Tag: noindex` or another host does not, and when `robots.txt` lacks
+its `Sitemap:` line.
+
 ### Indexing on other hosts
 
 `_headers` sends `X-Robots-Tag: noindex` on every host and removes it on the
