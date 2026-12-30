@@ -6,14 +6,23 @@ The root [AGENTS.md](../AGENTS.md) applies. Specific to `backend/`:
   (`routable_pages()`, `page_path()`, `routable_lookup()`) for every link,
   listing, breadcrumb and manifest row. Use `core.storage.media_path()` for
   every file; never emit R2, rendition or absolute media URLs.
-- **New page type:** inherit `pages.models.BasePage`, add a `PageSerializer`
-  to `headless/serializers/pages.py` (system checks `headless.E001`/`E002`
-  fail otherwise), then add the type to the frontend's schemas and
-  `src/templates/PageTemplate.astro`. If its data appears in other pages'
-  payloads (a listing), return those pages from `embedded_in()`.
-- **New body block:** add it to `pages.blocks.BodyBlock` and
-  `BLOCK_SERIALIZERS` (check `headless.E003`), then to the frontend's
-  `blockSchema` and `src/components/Blocks.astro`.
+- **New page type**, in this order: the model, inheriting
+  `pages.models.BasePage`; its `PageSerializer` in
+  `headless/serializers/pages.py` (system checks `headless.E001`/`E002` fail
+  until it exists, and they stop `makemigrations` too); `makemigrations`; a
+  page of the type in the demo content (`pages/demo.py`), so
+  `export_contract_fixtures` puts an example in `contract/fixtures/`. Then
+  the frontend: `PAGE_TYPES` and the schemas,
+  `src/templates/PageTemplate.astro`, and a mock entry in
+  `test/fixtures/entries/` (`test/schemas.test.ts` requires one per page
+  type). If its data appears in other pages' payloads (a listing), return
+  those pages from `embedded_in()`.
+- **New body block**, in this order: add it to `pages.blocks.BodyBlock` and
+  to `BLOCK_SERIALIZERS` (check `headless.E003` covers every StreamField of
+  a page and stops `makemigrations` until the serializer exists);
+  `makemigrations`, since every StreamField that uses the block needs a
+  migration; use it in the demo content and regenerate the fixtures. Then
+  the frontend: `BLOCK_TYPES`, `blockSchema` and `src/components/Blocks.astro`.
 - **Invalidation must see every dependency.** A payload may use another
   object only if a change to it reaches the payload's snapshot: through
   Wagtail's reference index (foreign keys, choosers, rich-text links; settings

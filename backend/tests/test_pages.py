@@ -176,7 +176,26 @@ class TestSystemChecks:
 
         monkeypatch.delitem(blocks.BLOCK_SERIALIZERS, "quote")
         errors = checks.check_serializers_cover_content(app_configs=None)
-        assert [error.id for error in errors] == ["headless.E003"]
+        assert [(error.id, error.msg) for error in errors] == [
+            (
+                "headless.E003",
+                "Block 'quote' (in pages.ArticlePage.body, pages.HomePage.body, "
+                "pages.StandardPage.body) has no headless serializer.",
+            )
+        ]
+
+    def test_blocks_of_every_page_stream_field_need_serializers(self, monkeypatch):
+        from wagtail.blocks import StreamBlock
+
+        from headless import checks
+        from pages.blocks import QuoteBlock
+
+        field = StandardPage._meta.get_field("body")
+        monkeypatch.setattr(field, "stream_block", StreamBlock([("pull_quote", QuoteBlock())]))
+        errors = checks.check_serializers_cover_content(app_configs=None)
+        assert [error.msg for error in errors] == [
+            "Block 'pull_quote' (in pages.StandardPage.body) has no headless serializer."
+        ]
 
 
 class TestDemoContent:
