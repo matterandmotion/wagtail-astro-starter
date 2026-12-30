@@ -194,6 +194,8 @@ show "CMS unavailable", deliveries retry.
 2. `sudo journalctl -u site-X-web -n 100`. Common causes:
    - `Missing required environment variables: …` after editing
      `/etc/wagtail-sites/env/X.env`: fill them in (`sudoedit`);
+   - `FRONTEND_URL must be an https:// URL`: set it to the frontend's
+     public address (the staging host until go-live);
    - killed for memory (`MemoryMax`): raise `WEB_MEMORY_HIGH/MAX` (and, if
      the whole site hits its cap, `SITE_MEMORY_MAX`) in
      `/etc/wagtail-sites/sites/X.conf`, then redeploy the live ref;

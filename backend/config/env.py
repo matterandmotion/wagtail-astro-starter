@@ -5,6 +5,7 @@ use `uv run --env-file .env ...` or export the variables in your shell.
 """
 
 import os
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -39,3 +40,14 @@ def require_env(*names: str) -> dict[str, str]:
     if missing:
         raise ImproperlyConfigured("Missing required environment variables: " + ", ".join(missing))
     return values
+
+
+def require_https_url(name: str, value: str) -> None:
+    """Fail loudly unless `value` is an https:// URL with a host name."""
+    try:
+        parts = urlsplit(value)
+        valid = parts.scheme == "https" and bool(parts.hostname)
+    except ValueError:  # e.g. an unclosed [ in the host
+        valid = False
+    if not valid:
+        raise ImproperlyConfigured(f"{name} must be an https:// URL, got {value!r}.")

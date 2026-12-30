@@ -125,7 +125,7 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 5. Fill in the values provision could not know with
    `sudoedit /etc/wagtail-sites/env/X.env` (R2, `FRONTEND_URL`, Cloudflare
    build settings, ...). Production refuses to start while a required value
-   is empty.
+   is empty or `FRONTEND_URL` is not an `https://` URL.
    Provision generated the secrets; copy the tokens to the frontend as it
    printed. The frontend Worker gets only `HEADLESS_PREVIEW_TOKEN`, which
    opens previews and globals but not the rest of the content API.
