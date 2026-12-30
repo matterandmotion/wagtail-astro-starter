@@ -46,8 +46,8 @@ bash .github/scripts/check-hygiene.sh
 ```
 
 End to end (CI runs it once the backend and frontend jobs pass):
-`node e2e/run.mjs` from the repository root (Node 24, pnpm, uv; about a
-minute). Run it after changing snapshots, invalidation, redirects, the
+`node e2e/run.mjs` from the repository root (Node 24, pnpm, uv; about 1–2
+minutes). Run it after changing snapshots, invalidation, redirects, the
 loaders or the build wrapper.
 
 ## Invariants
