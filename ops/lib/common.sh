@@ -28,6 +28,9 @@ readonly WS_PYTHON_DIR=/opt/wagtail-sites/python
 readonly WS_RUN=/run/wagtail-sites
 readonly WS_LOCK_DIR=/run/lock/wagtail-sites
 
+# Where provision.sh expects each site's Cloudflare Origin CA certificate and key.
+readonly WS_TLS_DIR=/etc/ssl/wagtail-sites
+
 # Every site user is a member of WS_GROUP (sudoers and sshd match on it);
 # Nginx runs as WS_WEB_GROUP and reads static files through it.
 readonly WS_GROUP=sites

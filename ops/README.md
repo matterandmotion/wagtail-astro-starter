@@ -103,7 +103,8 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 1. In Cloudflare, create the CMS hostname (for example `cms.example.com`) as a
    proxied record pointing at the VPS, set SSL/TLS to **Full (strict)** and
    create an **Origin CA certificate** for it. Save the certificate and key on
-   the VPS, the key with mode 600.
+   the VPS in `/etc/ssl/wagtail-sites/` (`bootstrap.sh` creates it, readable
+   by root only), the key with mode 600.
 2. Create a key pair for GitHub Actions on your workstation:
    `ssh-keygen -t ed25519 -N '' -C 'github-actions deploy' -f deploy_key`.
 3. On the VPS, from a checkout of the site's repository (provision reads

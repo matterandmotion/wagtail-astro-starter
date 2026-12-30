@@ -114,8 +114,8 @@ write_config() {
 # DOMAIN/TLS_* when provision.sh runs again. Plain KEY=VALUE lines.
 REPO_URL=
 DOMAIN=
-TLS_CERT=/etc/ssl/wagtail-sites/$site.pem
-TLS_KEY=/etc/ssl/wagtail-sites/$site.key
+TLS_CERT=$WS_TLS_DIR/$site.pem
+TLS_KEY=$WS_TLS_DIR/$site.key
 KEEP_RELEASES=5
 IDLE_TIMEOUT=15min
 WEB_MEMORY_HIGH=300M
