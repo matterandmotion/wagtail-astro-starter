@@ -1,5 +1,6 @@
 #!/bin/bash
-# Repository hygiene, run by CI on every push (and runnable locally):
+# Repository hygiene, run by CI on pushes to main and dev and on pull requests
+# (and runnable locally):
 #   - no tracked symlinks (they have coupled checkouts to local volumes);
 #   - no tracked env files: .env, .env.*, .dev.vars* (only *.example);
 #   - no tracked file larger than 5 MB.

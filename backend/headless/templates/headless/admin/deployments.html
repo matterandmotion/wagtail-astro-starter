@@ -7,6 +7,10 @@
         within a short delay are deployed together.
     </p>
 
+    {% if serialization_failures %}
+        {% include "headless/admin/serialization_failures.html" %}
+    {% endif %}
+
     {% if tracking_problem %}
         {% help_block status="warning" %}<p>{{ tracking_problem }}</p>{% endhelp_block %}
     {% endif %}

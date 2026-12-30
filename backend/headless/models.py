@@ -43,11 +43,19 @@ class DirtyKey(models.Model):
 
     Every mark gets a fresh token, so a key marked again while it is being
     regenerated stays dirty and is processed once more.
+
+    A key that cannot be serialized stays dirty, so every drain, and with it
+    every manifest, fails on it. The failure is kept on the row for the admin
+    (`failing_since`, `error`) and goes with it: the row is deleted once the
+    key serializes or no longer needs to (its page was unpublished, say).
     """
 
     key = models.CharField(max_length=64, unique=True)
     token = models.UUIDField(default=uuid.uuid4)
     marked_at = models.DateTimeField(auto_now=True)
+    # When serializing this key first failed, and the latest error ("Class: message").
+    failing_since = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True, default="", db_default="")
 
     def __str__(self):
         return self.key

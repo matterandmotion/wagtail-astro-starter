@@ -116,7 +116,9 @@ Wagtail's preview panel loads `/api/preview/?content_type=…&token=…`. The
 Worker fetches the draft and the globals with `CMS_PREVIEW_TOKEN`, validates
 them with the build's schemas and renders the page with the same templates,
 with a "Preview" badge, no trackers and forms disabled. Responses are
-`no-store`, `noindex` and may be framed only by `CMS_URL`'s origin. Failures
+`no-store`, `noindex` and may be framed only by `CMS_URL`'s origin (for a
+local `CMS_URL` such as `http://127.0.0.1:8000`, by every loopback name of
+that port, so `localhost` works too). Failures
 show a short page: 400 incomplete link, 404 expired or unknown preview, 502
 backend misconfigured (wrong token) or contract mismatch, 503 backend
 unreachable.
@@ -186,6 +188,17 @@ stopped build is not retried. The gates: `check:links`, `check:redirects`
 `…/index.html` address, or loop; one hiding a `public/` file only warns),
 `check:assets`, `check:seo`, `check:bundle`.
 
+`check:seo` reads the site status from the content sync record, never from
+the output it checks. Every page needs one title, description, canonical,
+robots meta and JSON-LD graph, and there must be a `robots.txt`. In staging
+it fails an indexable page, a host without `X-Robots-Tag: noindex`, a tracker
+(its host, the tracking component or an id set in the CMS), a verification
+meta (Google, Bing, Facebook), a `Sitemap:` line in `robots.txt`, an IndexNow
+key in the globals and any IndexNow key file in the output. On a live site it
+fails when every page is noindex, when the production host gets
+`X-Robots-Tag: noindex` or another host does not, and when `robots.txt` lacks
+its `Sitemap:` line.
+
 ### Indexing on other hosts
 
 `_headers` sends `X-Robots-Tag: noindex` on every host and removes it on the
@@ -205,7 +218,7 @@ and for other hosts on every build.
 3. Onboard the sending domain to Cloudflare Email Service. Recipients outside
    your verified addresses need a paid Workers plan.
 4. Set the Worker secrets, e.g.
-   `npx cf workers secrets update TURNSTILE_SECRET_KEY --worker <site> --text …`
+   `npx cf workers secrets update TURNSTILE_SECRET_KEY --worker <site> --type secret_text --text …`
    for `CMS_PREVIEW_TOKEN`, `TURNSTILE_SECRET_KEY` and `FORMS_SIGNING_SECRET`.
 5. Attach the custom domain (`workersDev` and preview URLs are off).
 6. In the backend: `FRONTEND_URL` is this site (previews open

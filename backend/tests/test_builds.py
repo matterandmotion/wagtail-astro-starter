@@ -8,9 +8,10 @@ from django.utils import timezone
 from django_tasks import task_backends
 
 from headless import builds
+from headless.dependencies import GLOBALS_KEY
 from headless.models import Deployment
 from headless.serializers import SERIALIZER_VERSION
-from headless.snapshots import drain, full_rebuild_token, mark_all_dirty
+from headless.snapshots import SnapshotError, drain, full_rebuild_token, mark_all_dirty, mark_dirty
 
 from .conftest import BUILD_UUID, HOOK_URL, FakeResponse, settle, standard_page
 
@@ -597,6 +598,57 @@ class TestEditorAlerts:
         # Pending deployments say nothing yet about the outcome.
         Deployment.objects.create(reason="Later", status=Status.QUEUED)
         assert "The website was not updated." not in editor_client.get("/admin/").content.decode()
+
+    def test_content_that_cannot_be_serialized_is_shown_until_it_can(
+        self, editor_client, admin_client, home, broken_pages
+    ):
+        page = standard_page(home, "About")
+        broken_pages.add(page.pk)
+        with pytest.raises(SnapshotError):
+            settle()
+
+        for content in (
+            editor_client.get("/admin/").content.decode(),
+            admin_client.get("/admin/deployments/").content.decode(),
+        ):
+            assert "The website is not being updated." in content
+            assert f'<a href="/admin/pages/{page.pk}/edit/">About</a>' in content
+            assert "ValueError: cannot serialize About" in content
+
+        broken_pages.clear()
+        settle()
+        assert "The website is not being updated." not in (
+            editor_client.get("/admin/").content.decode()
+        )
+
+    def test_site_wide_content_that_cannot_be_serialized_is_named(
+        self, admin_client, home, monkeypatch
+    ):
+        from headless.serializers import site
+
+        def broken():
+            raise KeyError("footer")
+
+        monkeypatch.setattr(site, "serialize_globals", broken)
+        mark_dirty([GLOBALS_KEY])
+        with pytest.raises(SnapshotError):
+            settle()
+
+        content = admin_client.get("/admin/").content.decode()
+        assert "Site-wide content (settings, navigation, footer)" in content
+        assert "KeyError: &#x27;footer&#x27;" in content
+
+    def test_a_deployment_names_the_content_that_cannot_be_serialized(self, home, broken_pages):
+        page = standard_page(home, "About")
+        broken_pages.add(page.pk)
+        deployment = builds.schedule_build(reason="Content changed")
+
+        with pytest.raises(SnapshotError):
+            builds.run_deployment(deployment.pk)
+
+        deployment.refresh_from_db()
+        assert deployment.status == Status.ERROR
+        assert f"Could not serialize page:{page.pk}: ValueError" in deployment.message
 
     def test_untracked_builds_say_their_status_is_unknown(self, admin_client, hook):
         hook(FakeResponse(body={"success": True, "result": {"build_uuid": BUILD_UUID}}))

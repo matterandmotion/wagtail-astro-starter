@@ -1,7 +1,7 @@
 name: Deploy backend
 
 # Deploys the backend to the VPS: SSH with a key whose only permitted command
-# is deploy.sh (ops/README.md, "GitHub Actions"). Configure in the site repo:
+# is deploy.sh (ops/README.md, "Deploying"). Configure in the site repo:
 #   repository variables  DEPLOY_HOST, DEPLOY_USER (the site name), DEPLOY_PORT (optional)
 #   environment "production" secrets  DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
 # The starter repository itself sets no DEPLOY_HOST, so the job is skipped there.

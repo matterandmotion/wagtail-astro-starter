@@ -20,6 +20,11 @@ keys are marked in. A key marked again while it is processed keeps its row
 (the token no longer matches) and is processed once more. The manifest
 drains before answering, so it is never older than the content even if the
 task worker lags behind.
+
+A key that cannot be serialized fails the drain, and every drain after it,
+so no build gets content until it is fixed. It stays dirty with the error
+recorded on its row, which the admin shows on the dashboard and the
+Deployments page, until it serializes or no longer needs to.
 """
 
 import logging
@@ -28,6 +33,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from django.db.models import Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 from wagtail.models import Page
 
 from .dependencies import (
@@ -51,6 +59,14 @@ MAX_REFRESHES_PER_DRAIN = 200_000
 
 class SnapshotError(RuntimeError):
     pass
+
+
+class _SerializationFailed(Exception):
+    """compute() raised (the cause); carries the token of the mark being processed."""
+
+    def __init__(self, token: uuid.UUID):
+        super().__init__()
+        self.token = token
 
 
 @dataclass(frozen=True)
@@ -185,8 +201,43 @@ def take_changed_paths() -> list[str]:
     return paths
 
 
+def _describe(error: BaseException) -> str:
+    """The error as "Class: message"; PostgreSQL cannot store NUL characters."""
+    message = str(error).replace("\x00", "")
+    name = type(error).__name__
+    return f"{name}: {message}" if message else name
+
+
 def _process(key: str) -> bool:
-    """Regenerate one dirty key; return True if its snapshot changed."""
+    """Regenerate one dirty key; return True if its snapshot changed.
+
+    If the key cannot be serialized, the error is recorded on its row and
+    SnapshotError raised: the key stays dirty and the drain fails closed.
+    """
+    try:
+        return _regenerate(key)
+    except _SerializationFailed as failed:
+        error = failed.__cause__
+        # Only once the failed transaction has rolled back: after a database
+        # error inside the serializer, PostgreSQL refuses further queries in it.
+        _record_failure(key, failed.token, error)
+        raise SnapshotError(f"Could not serialize {key}: {_describe(error)}") from error
+
+
+def _record_failure(key: str, token: uuid.UUID, error: BaseException) -> None:
+    """Keep the error on the key's row for the admin, unless it was marked again meanwhile.
+
+    A new mark is processed again, and records its own outcome.
+    """
+    with transaction.atomic():
+        _lock()
+        DirtyKey.objects.filter(key=key, token=token).update(
+            failing_since=Coalesce("failing_since", Value(timezone.now())),
+            error=_describe(error),
+        )
+
+
+def _regenerate(key: str) -> bool:
     with transaction.atomic():
         _lock()
         token = DirtyKey.objects.filter(key=key).values_list("token", flat=True).first()
@@ -197,7 +248,7 @@ def _process(key: str) -> bool:
         try:
             new = compute(key)
         except Exception as error:
-            raise SnapshotError(f"Could not serialize {key}") from error
+            raise _SerializationFailed(token) from error
         changed = new is None and old is not None
         if new is None:
             if old is not None:
@@ -221,7 +272,10 @@ def _process(key: str) -> bool:
             if page_id_from_key(key) is not None:
                 _record_changed_paths(_public_paths(old, new))
         # Deleting by token never drops a mark made after the token was read.
-        DirtyKey.objects.filter(key=key, token=token).delete()
+        deleted, _ = DirtyKey.objects.filter(key=key, token=token).delete()
+        if not deleted:
+            # Marked again meanwhile, so it is processed once more; but it did serialize.
+            DirtyKey.objects.filter(key=key).update(failing_since=None, error="")
     return changed
 
 

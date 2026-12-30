@@ -38,8 +38,8 @@ describe('fixtures', () => {
 
 describe('entrySchema', () => {
   it('names an unknown page type', () => {
-    expect(errorOf(entrySchema, { ...fixtureEntry('page:4'), type: 'pages.EventPage' })).toMatch(
-      /unknown page type "pages\.EventPage"; this frontend knows pages\.HomePage/,
+    expect(errorOf(entrySchema, { ...fixtureEntry('page:4'), type: 'pages.NotARealPage' })).toMatch(
+      /unknown page type "pages\.NotARealPage"; this frontend knows pages\.HomePage/,
     );
   });
 

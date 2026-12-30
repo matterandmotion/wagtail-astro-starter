@@ -6,11 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.storage import FileSystemStorage
 from PIL import Image, features
 from storages.backends.s3 import S3Storage
 
+from config.env import require_https_url
 from core.storage import IMMUTABLE_CACHE_CONTROL, media_path, r2_storage
 from site_settings.models import ImageSettings, TrackingSettings
 
@@ -32,6 +33,12 @@ PRODUCTION_ENV = {
     "HEADLESS_BUILD_TOKEN": "token",
     "FORMS_SIGNING_SECRET": "signing-secret",
 }
+
+
+def example_env() -> dict[str, str]:
+    """The variables in backend/.env.example."""
+    lines = (BACKEND_DIR / ".env.example").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
 
 
 def run_manage(*args, env):
@@ -59,6 +66,30 @@ class TestProductionSettings:
         result = run_manage("check", env=env)
         assert result.returncode != 0
         assert "Missing required environment variables: FORMS_SIGNING_SECRET" in result.stderr
+
+    def test_refuses_the_example_frontend_url(self):
+        env = {**PRODUCTION_ENV, "FRONTEND_URL": example_env()["FRONTEND_URL"]}
+        result = run_manage("check", env=env)
+        assert result.returncode != 0
+        assert "FRONTEND_URL must be an https:// URL, got 'http://localhost:4321'" in result.stderr
+
+    def test_example_storage_settings_are_placeholders(self):
+        """provision.sh blanks `replace-me` values, so production waits for the real ones."""
+        example = example_env()
+        for name in ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
+            assert example[name] == "replace-me", name
+
+    @pytest.mark.parametrize("value", ["https://www.example.com", "https://staging.example:8443"])
+    def test_https_urls_are_accepted(self, value):
+        require_https_url("FRONTEND_URL", value)
+
+    @pytest.mark.parametrize(
+        "value",
+        ["http://localhost:4321", "www.example.com", "https://", "https://[::1", "ftp://a.b"],
+    )
+    def test_other_urls_are_refused(self, value):
+        with pytest.raises(ImproperlyConfigured, match="FRONTEND_URL must be an https:// URL"):
+            require_https_url("FRONTEND_URL", value)
 
     def test_deploy_checks_pass_with_all_secrets(self):
         result = run_manage("check", "--deploy", "--fail-level", "WARNING", env=PRODUCTION_ENV)

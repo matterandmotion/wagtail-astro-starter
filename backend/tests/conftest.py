@@ -79,6 +79,23 @@ def settle():
     return set(drain(schedule_build=False))
 
 
+@pytest.fixture
+def broken_pages(monkeypatch):
+    """Make standard pages fail to serialize: add their ids to the returned set."""
+    from headless.serializers.pages import StandardPageSerializer
+
+    broken = set()
+    original = StandardPageSerializer.data
+
+    def data(self, page):
+        if page.pk in broken:
+            raise ValueError(f"cannot serialize {page.title}")
+        return original(self, page)
+
+    monkeypatch.setattr(StandardPageSerializer, "data", data)
+    return broken
+
+
 class FakeResponse:
     def __init__(self, status_code=200, body=None):
         self.status_code = status_code

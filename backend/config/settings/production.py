@@ -5,7 +5,7 @@ start otherwise, so a broken deploy fails its health check instead of
 serving with defaults.
 """
 
-from config.env import env, env_list, require_env
+from config.env import env, env_list, require_env, require_https_url
 from core.storage import r2_storage
 
 from .base import *  # noqa: F403
@@ -25,6 +25,9 @@ _required = require_env(
     "HEADLESS_BUILD_TOKEN",
     "FORMS_SIGNING_SECRET",
 )
+# Previews open there and media URLs use its host; .env.example's
+# http://localhost value must not survive into production.
+require_https_url("FRONTEND_URL", _required["FRONTEND_URL"])
 
 DEBUG = False
 SECRET_KEY = _required["SECRET_KEY"]

@@ -1,7 +1,7 @@
 # Rendered by ops/site/deploy.sh from the deployed release; edit the template
 # in the site repository, not this file.
 [Unit]
-Description=@SITE@ backend: nightly snapshot verification
+Description=@SITE@ backend: nightly snapshot verification and task cleanup
 
 [Timer]
 OnCalendar=*-*-* 03:00:00

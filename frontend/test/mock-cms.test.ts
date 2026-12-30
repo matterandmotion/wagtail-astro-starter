@@ -8,8 +8,11 @@ import { checkContractFixtures, crossCheck } from '../scripts/contract-check.mjs
 import { canonicalJson, contractHash, startMockCms } from '../scripts/mock-cms.mjs';
 import { createCmsClient } from '../src/lib/cms/client.ts';
 import { syncPages, type SyncStore } from '../src/lib/cms/sync.ts';
+import { fixtureEntries } from './helpers.ts';
 
 let mock: Awaited<ReturnType<typeof startMockCms>>;
+/** The mock serves the fixture entries. */
+const pageCount = fixtureEntries().length;
 const control = (action: string, body?: unknown) =>
   fetch(`${mock.url}/__mock/${action}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }).then(
     (response) => response.json(),
@@ -76,7 +79,7 @@ describe('mock CMS with the real client', () => {
     ['malformed', 'manifest', /malformed JSON/],
     ['schema-version', 'manifest', /schema_version 2/],
     ['zero', 'manifest', /lists no entries/],
-    ['count-mismatch', 'manifest', /count is 7 but it lists 6 entries/],
+    ['count-mismatch', 'manifest', `count is ${pageCount + 1} but it lists ${pageCount} entries`],
     ['invalid-entry', 'entries', /does not match the contract[\s\S]*seo\.canonical/],
     ['missing', 'entries', /as no longer live/],
   ])('fails the sync on "%s" (%s)', async (mode, endpoint, message) => {
@@ -94,7 +97,7 @@ describe('mock CMS with the real client', () => {
     await sync();
     const state = (await control('state')) as { requests: { endpoint: string; ids?: string[] }[] };
     expect(state.requests.map((request) => request.endpoint)).toEqual(['manifest', 'entries']);
-    expect(state.requests[1]!.ids).toHaveLength(6);
+    expect(state.requests[1]!.ids).toHaveLength(pageCount);
   });
 });
 

@@ -29,10 +29,33 @@ as routable.
 | default language without prefix | `/about/`, `/bn/about/` | existing URLs stay; usual for a site that adds a language later |
 | every language prefixed | `/en/about/`, `/bn/about/` | symmetrical; `/` needs a redirect to one language |
 
-Either way the language codes become reserved top-level slugs: add them to
-`RESERVED_TOP_LEVEL_SLUGS` in `backend/core/validators.py` and
-`RESERVED_SEGMENTS` in `frontend/src/lib/routes.ts`, so no page can take
-them.
+Either way, no page directly under a home page may take a language code as
+its slug: without a prefix for the default language, an English page with
+the slug `bn` would claim `/bn/`, the Bangla home page. Reserve the codes in
+`validate_child_slug()` in `backend/core/validators.py`. The page editor,
+the copy form, `BasePage.clean()` and the move hook all call it, so one
+change covers them all:
+
+```python
+# backend/core/validators.py
+from django.conf import settings
+
+
+def validate_child_slug(slug: str, parent) -> None:
+    """Reject reserved slugs and language codes directly under a home page."""
+    language_codes = {code for code, _name in settings.WAGTAIL_CONTENT_LANGUAGES}
+    if parent is None or not (is_reserved_top_level_slug(slug) or slug in language_codes):
+        return
+    if parent.is_site_root():
+        raise ValidationError(...)  # as in the existing function
+```
+
+Do not add the codes to `RESERVED_TOP_LEVEL_SLUGS` or to
+`RESERVED_SEGMENTS` in `frontend/src/lib/routes.ts`. Those lists mean "the
+website serves this path itself", not "no page may take this slug": the
+redirects serializer would leave out every redirect under `/bn/`
+(`_served_by_website()`), and `pathParam()` would fail the build for every
+translated page.
 
 ## 2. Backend settings and locales
 
@@ -47,7 +70,11 @@ INSTALLED_APPS += ["wagtail.locales"]  # Settings › Locales in the admin
 
 Create the locales in **Settings › Locales**. Each language gets its own
 copy of the home page as a root (siblings under Wagtail's root); the default
-Wagtail site keeps pointing at the default language's home page.
+Wagtail site keeps pointing at the default language's home page. The
+translation action of either workflow (below) creates the copy and does not
+check `pages.HomePage.max_count = 1`, which only limits **Add child page**.
+To create home pages by hand instead, raise `max_count` to the number of
+languages.
 
 ## 3. Pick a translation workflow
 
@@ -73,10 +100,11 @@ menu per locale.
 ## 4. Routable pages and paths
 
 Paths are computed in `backend/headless/paths.py`. Its callers
-(`headless/snapshots.py`, `headless/serializers/entries.py`,
-`serializers/pages.py`, `serializers/redirects.py`) pass the default site's
-root page to it, so teach these functions about locale roots rather than
-changing every caller:
+(`headless/snapshots.py`, `headless/dependencies.py`,
+`headless/api/views.py` for previews, and the entry, page, redirect, link
+and rich text serializers in `headless/serializers/`) pass the default
+site's root page to it or let it default to that root, so teach these
+functions about locale roots rather than changing every caller:
 
 - `routable_pages()`: include descendants of every translation of the root
   (`root.get_translations(inclusive=True)`), not only the default one.
@@ -153,6 +181,11 @@ entry hash and its locale's globals hash (`pageCacheKey()` in
   backend (for example, in the per-language globals above). Do not fork the
   package for it; if a per-locale feature is broadly useful, add it to the
   package upstream.
+- The package treats only the site's root page (`site.root_page_id`) as the
+  home page, so a translated home page gets the normal title template
+  instead of the home title template, and its page node has no `about` link
+  to the organization. Set an SEO title on each translated home page, or
+  handle it in `headless/seo.py`.
 - robots.txt and IndexNow need no changes: they work on paths.
 
 ## 8. Check before launch

@@ -91,9 +91,10 @@ describe('syncPages', () => {
 
   it('fetches nothing when the manifest is unchanged', async () => {
     const { store, meta } = await seeded();
-    const cms = fakeCms(fixtureEntries());
+    const entries = fixtureEntries();
+    const cms = fakeCms(entries);
     const result = await syncPages({ client: cms.client, store, meta, schemaFingerprint: 'v1' });
-    expect(result).toMatchObject({ fetched: 0, unchanged: 6, deleted: 0 });
+    expect(result).toMatchObject({ fetched: 0, unchanged: entries.length, deleted: 0 });
     expect(cms.requests).toEqual([]);
   });
 
@@ -104,7 +105,7 @@ describe('syncPages', () => {
       .map((entry) => (entry.id === 'page:4' ? withTitle(entry, 'About the studio') : entry));
     const cms = fakeCms(entries);
     const result = await syncPages({ client: cms.client, store, meta, schemaFingerprint: 'v1' });
-    expect(result).toMatchObject({ fetched: 1, unchanged: 4, deleted: 1 });
+    expect(result).toMatchObject({ fetched: 1, unchanged: entries.length - 1, deleted: 1 });
     expect(cms.requests).toEqual([['page:4']]);
     expect(store.get('page:22')).toBeUndefined();
     expect((store.get('page:4')!.data as Entry).title).toBe('About the studio');
@@ -112,10 +113,12 @@ describe('syncPages', () => {
 
   it('refetches everything when the entry schema changed, bypassing the digest check', async () => {
     const { store, meta } = await seeded();
-    const cms = fakeCms(fixtureEntries());
+    const writes = store.writes;
+    const entries = fixtureEntries();
+    const cms = fakeCms(entries);
     const result = await syncPages({ client: cms.client, store, meta, schemaFingerprint: 'v2' });
-    expect(result).toMatchObject({ fetched: 6, schemaChanged: true });
-    expect(store.writes).toBeGreaterThan(6);
+    expect(result).toMatchObject({ fetched: entries.length, schemaChanged: true });
+    expect(store.writes).toBeGreaterThan(writes);
     expect(meta.get(SCHEMA_FINGERPRINT_KEY)).toBe('v2');
   });
 
@@ -143,7 +146,7 @@ describe('syncPages', () => {
     const changed = () =>
       fixtureEntries().map((entry) => (entry.id === 'page:4' || entry.id === 'page:7' ? withTitle(entry, `${entry.title}!`) : entry));
 
-    async function expectUntouched(client: Client, message: RegExp) {
+    async function expectUntouched(client: Client, message: RegExp | string) {
       const { store, meta } = await seeded();
       const before = store.snapshot();
       const writes = store.writes;
@@ -206,7 +209,7 @@ describe('syncPages', () => {
       const cms = fakeCms(changed());
       const manifest = manifestFor(changed());
       cms.setManifest({ ...manifest, count: manifest.count + 1 });
-      await expectUntouched(cms.client, /count is 7 but it lists 6 entries/);
+      await expectUntouched(cms.client, `count is ${manifest.count + 1} but it lists ${manifest.count} entries`);
     });
 
     it('when the manifest is empty', async () => {
@@ -220,7 +223,7 @@ describe('syncPages', () => {
       const manifest = manifestFor(entries);
       manifest.entries[1]!.path = manifest.entries[0]!.path;
       cms.setManifest(manifest);
-      await expectUntouched(cms.client, /lists path "\/journal\/" more than once/);
+      await expectUntouched(cms.client, `lists path "${manifest.entries[0]!.path}" more than once`);
     });
   });
 

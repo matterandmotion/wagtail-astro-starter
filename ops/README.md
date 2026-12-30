@@ -38,7 +38,8 @@ Cloudflare ──443──> Nginx ──unix socket──> site-X-proxy.socket  
                      │                     site-X-worker.service db_worker (django-tasks), follows web
 timers (always):     site-X-tick     every 5 min  manage.py tick: scheduled publishing, due tasks,
                                                   checks of builds no task follows
-                     site-X-verify   nightly      verify_snapshots (one site at a time)
+                     site-X-verify   nightly      verify_snapshots (one site at a time), then
+                                                  deletes task results finished 14+ days ago
 ```
 
 All periodic work of a site runs in one process, `tick`, so it costs one
@@ -50,7 +51,8 @@ those checks also wait for the next tick, which checks by itself only the
 builds no task follows (for example, after a worker was killed).
 
 Each site has a Linux user, a PostgreSQL role and a database, all with the
-site's name (lowercase letters, digits and `_`, starting with a letter).
+site's name (lowercase letters, digits and `_`, starting with a letter, at
+most 31 characters).
 PostgreSQL only listens on its unix socket and authenticates by peer, so a
 site has no database password and can reach only its own database.
 
@@ -91,8 +93,9 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 
 1. Fill in `/etc/wagtail-sites/backup.env` (an R2 bucket and a token limited
    to it; encryption is recommended) and test it with
-   `systemctl start wagtail-sites-backup.service`. Until then the nightly
-   backup keeps local dumps only and its unit shows as failed.
+   `sudo systemctl start wagtail-sites-backup.service` (its log:
+   `sudo journalctl -u wagtail-sites-backup`). Until then the nightly backup
+   keeps local dumps only and its unit shows as failed.
 2. Check that SSH still works in a second session: the firewall allows SSH on
    the ports `sshd -T` reports, and ports 80/443 only from Cloudflare.
 
@@ -101,7 +104,8 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 1. In Cloudflare, create the CMS hostname (for example `cms.example.com`) as a
    proxied record pointing at the VPS, set SSL/TLS to **Full (strict)** and
    create an **Origin CA certificate** for it. Save the certificate and key on
-   the VPS, the key with mode 600.
+   the VPS in `/etc/ssl/wagtail-sites/` (`bootstrap.sh` creates it, readable
+   by root only), the key with mode 600.
 2. Create a key pair for GitHub Actions on your workstation:
    `ssh-keygen -t ed25519 -N '' -C 'github-actions deploy' -f deploy_key`.
 3. On the VPS, from a checkout of the site's repository (provision reads
@@ -123,7 +127,7 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 5. Fill in the values provision could not know with
    `sudoedit /etc/wagtail-sites/env/X.env` (R2, `FRONTEND_URL`, Cloudflare
    build settings, ...). Production refuses to start while a required value
-   is empty.
+   is empty or `FRONTEND_URL` is not an `https://` URL.
    Provision generated the secrets; copy the tokens to the frontend as it
    printed. The frontend Worker gets only `HEADLESS_PREVIEW_TOKEN`, which
    opens previews and globals but not the rest of the content API.
@@ -217,9 +221,11 @@ before it (expand/contract):
 
 ## Day to day
 
-- Logs: `journalctl -u site-X-web -u site-X-worker`, deploys
-  `journalctl -t site-X-deploy`, timers `journalctl -u site-X-tick
-  -u site-X-verify`. An idle tick logs nothing but its start and end.
+- Logs: `sudo journalctl -u site-X-web -u site-X-worker`, deploys
+  `sudo journalctl -t site-X-deploy`, timers `sudo journalctl -u site-X-tick
+  -u site-X-verify`. Site users are system users, so their logs are in the
+  system journal, which needs `sudo` (or membership of `adm` or
+  `systemd-journal`). An idle tick logs nothing but its start and end.
 - State: `systemctl list-units 'site-X-*'`, failures across the host:
   `systemctl --failed`.
 - After `sudoedit /etc/wagtail-sites/env/X.env`:
@@ -245,10 +251,11 @@ Measured on the test host: a running site (web and worker) uses about 250 MB
 and a cold start takes a little over a second. Timers cost the same whatever
 the traffic. An idle `tick` is one Django start-up, like the `sync_deployments`
 run that took 1.3 s of CPU there (on a recent laptop both take 0.7 s);
-`verify` takes about 1.4 s a night. That is roughly 16 s of CPU per site and
-hour, so 50 sites keep about a fifth of one core busy on average; separate
-timers for publishing (2.7 s every 5 minutes) and build checks (1.3 s every
-2 minutes) would keep a whole core busy. Each site's tick fires at its own
+`verify` takes about 1.4 s a night, plus one more start-up to delete old
+task results. That is roughly 16 s of CPU per site and hour, so 50 sites
+keep about a fifth of one core busy on average; separate timers for
+publishing (2.7 s every 5 minutes) and build checks (1.3 s every 2 minutes)
+would keep a whole core busy. Each site's tick fires at its own
 fixed offset within the 5 minutes, so the sites do not all start at once.
 
 All backends share `site.slice`, capped at 70% of RAM (pressure from 65%), so
@@ -281,7 +288,11 @@ Then run `rebuild_snapshots` with the command from "Adding a site" so the
 frontend gets the restored content. If the dump is older than the live
 release's migrations, deploy the release that matches the dump first, or run
 `migrate`. To fetch a dump from R2, use `rclone copy` with the same remote
-(and the crypt passphrase, if you set one).
+(and the crypt passphrase, if you set one) into
+`/var/backups/wagtail-sites/X/`, then
+`sudo chown -R postgres:postgres /var/backups/wagtail-sites/X`: files
+fetched as root belong to root, and the nightly backup, which runs as
+postgres, could no longer write that site's dumps.
 
 ## Security model, briefly
 

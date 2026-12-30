@@ -7,7 +7,8 @@
 # (Cloudflare-only, real client IPs), uv and the shared uv-managed Python, the
 # nftables firewall, automatic security updates, the `sites` group with its
 # sudo and sshd rules, /srv/sites, the host kit in /usr/local/lib/wagtail-sites,
-# and the timers that refresh Cloudflare's IP ranges and back up databases.
+# /etc/ssl/wagtail-sites for the sites' certificates, and the timers that
+# refresh Cloudflare's IP ranges and back up databases.
 set -Eeuo pipefail
 umask 022
 
@@ -139,6 +140,9 @@ setup_systemd() {
 }
 
 setup_nginx() {
+  # Only root reads the certificates and keys: Nginx loads them before it
+  # drops its privileges.
+  install -d -o root -g root -m 0700 "$WS_TLS_DIR"
   install_file nginx-http.conf /etc/nginx/conf.d/wagtail-sites.conf 0644 || true
   install_file nginx-default.conf "$NGINX_SITES_AVAILABLE/000-default.conf" 0644 || true
   ln -sfn -- "$NGINX_SITES_AVAILABLE/000-default.conf" "$NGINX_SITES_ENABLED/000-default.conf"

@@ -1,7 +1,8 @@
 import datetime
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import validate_email
+from django.core.validators import MaxLengthValidator, validate_email
 from django.db import models
 from modelcluster.fields import ParentalKey
 from wagtail.admin.forms import WagtailAdminPageForm
@@ -30,7 +31,18 @@ from .blocks import RICH_TEXT_FEATURES, BodyBlock
 
 
 class HeadlessPageForm(WagtailAdminPageForm):
-    """Adds the reserved top-level slug rule to the page editor."""
+    """Adds the reserved top-level slug rule and the search description limit to the page editor."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Search engines show about 160 characters (the counter's guide); the
+        # browser stops typing at the limit, and the server refuses longer text
+        # that arrives another way. Text saved in code (imports) is not checked.
+        field = self.fields.get("search_description")
+        if field is not None:
+            limit = settings.SEARCH_DESCRIPTION_MAX_LENGTH
+            field.validators.append(MaxLengthValidator(limit))
+            field.widget.attrs["maxlength"] = str(limit)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -122,6 +134,9 @@ class Person(index.Indexed, models.Model):
 
     panels = [FieldPanel("name"), FieldPanel("role"), FieldPanel("image"), FieldPanel("url")]
     search_fields = [index.SearchField("name"), index.AutocompleteField("name")]
+    # Nothing reads `api_fields` while the starter serves its own API
+    # (headless.serializers). Every model keeps them so that moving to Wagtail's
+    # API v3 stays open (docs/DECISIONS.md, decision 2).
     api_fields = [APIField("name"), APIField("role"), APIField("image"), APIField("url")]
 
     class Meta:
