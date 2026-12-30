@@ -50,7 +50,8 @@ those checks also wait for the next tick, which checks by itself only the
 builds no task follows (for example, after a worker was killed).
 
 Each site has a Linux user, a PostgreSQL role and a database, all with the
-site's name (lowercase letters, digits and `_`, starting with a letter).
+site's name (lowercase letters, digits and `_`, starting with a letter, at
+most 31 characters).
 PostgreSQL only listens on its unix socket and authenticates by peer, so a
 site has no database password and can reach only its own database.
 
@@ -91,8 +92,9 @@ host kit, uv and Python. Python versions come from `PYTHON_VERSIONS` (default
 
 1. Fill in `/etc/wagtail-sites/backup.env` (an R2 bucket and a token limited
    to it; encryption is recommended) and test it with
-   `systemctl start wagtail-sites-backup.service`. Until then the nightly
-   backup keeps local dumps only and its unit shows as failed.
+   `sudo systemctl start wagtail-sites-backup.service` (its log:
+   `sudo journalctl -u wagtail-sites-backup`). Until then the nightly backup
+   keeps local dumps only and its unit shows as failed.
 2. Check that SSH still works in a second session: the firewall allows SSH on
    the ports `sshd -T` reports, and ports 80/443 only from Cloudflare.
 
@@ -217,9 +219,11 @@ before it (expand/contract):
 
 ## Day to day
 
-- Logs: `journalctl -u site-X-web -u site-X-worker`, deploys
-  `journalctl -t site-X-deploy`, timers `journalctl -u site-X-tick
-  -u site-X-verify`. An idle tick logs nothing but its start and end.
+- Logs: `sudo journalctl -u site-X-web -u site-X-worker`, deploys
+  `sudo journalctl -t site-X-deploy`, timers `sudo journalctl -u site-X-tick
+  -u site-X-verify`. Site users are system users, so their logs are in the
+  system journal, which needs `sudo` (or membership of `adm` or
+  `systemd-journal`). An idle tick logs nothing but its start and end.
 - State: `systemctl list-units 'site-X-*'`, failures across the host:
   `systemctl --failed`.
 - After `sudoedit /etc/wagtail-sites/env/X.env`:
@@ -281,7 +285,11 @@ Then run `rebuild_snapshots` with the command from "Adding a site" so the
 frontend gets the restored content. If the dump is older than the live
 release's migrations, deploy the release that matches the dump first, or run
 `migrate`. To fetch a dump from R2, use `rclone copy` with the same remote
-(and the crypt passphrase, if you set one).
+(and the crypt passphrase, if you set one) into
+`/var/backups/wagtail-sites/X/`, then
+`sudo chown -R postgres:postgres /var/backups/wagtail-sites/X`: files
+fetched as root belong to root, and the nightly backup, which runs as
+postgres, could no longer write that site's dumps.
 
 ## Security model, briefly
 
