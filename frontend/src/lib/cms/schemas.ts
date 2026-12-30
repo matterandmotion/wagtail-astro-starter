@@ -63,14 +63,6 @@ export const imageSchema = z.object({
     .nullable(),
 });
 
-export const documentSchema = z.object({
-  id: z.number().int(),
-  title: z.string(),
-  href: mediaPath,
-  size: z.number().int().nonnegative(),
-  extension: z.string(),
-});
-
 export const linkSchema = z.object({
   label: z.string(),
   href,
