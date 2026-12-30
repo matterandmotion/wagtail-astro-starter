@@ -122,6 +122,9 @@ class Person(index.Indexed, models.Model):
 
     panels = [FieldPanel("name"), FieldPanel("role"), FieldPanel("image"), FieldPanel("url")]
     search_fields = [index.SearchField("name"), index.AutocompleteField("name")]
+    # Nothing reads `api_fields` while the starter serves its own API
+    # (headless.serializers). Every model keeps them so that moving to Wagtail's
+    # API v3 stays open (docs/DECISIONS.md, decision 2).
     api_fields = [APIField("name"), APIField("role"), APIField("image"), APIField("url")]
 
     class Meta:

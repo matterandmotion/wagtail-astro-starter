@@ -15,6 +15,7 @@ urlpatterns = [
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
-# Page URLs on the CMS host redirect to the frontend (HeadlessServeMixin), so
-# "View live" in the admin opens the real site. Keep this last.
+# Page URLs on the CMS host redirect to the frontend (HeadlessMixin on
+# pages.models.BasePage), so "View live" in the admin opens the real site.
+# Keep this last.
 urlpatterns += [path("", include(wagtail_urls))]

@@ -1,10 +1,12 @@
 """Store form submissions delivered by the frontend's queue consumer.
 
 The Worker has already verified Turnstile, validated the fields against the
-form as it was built, sent the notification email and told the visitor the
-submission succeeded. This endpoint authenticates the delivery (HMAC over
-timestamp and body) and stores it, once per submission id, as a normal
-Wagtail FormSubmission validated by the page's own form.
+form as it was built, queued the submission and told the visitor it
+succeeded. It sends the notification email after that, best effort, so the
+email may arrive before or after this delivery. This endpoint authenticates
+the delivery (HMAC over timestamp and body) and stores it, once per
+submission id, as a normal Wagtail FormSubmission validated by the page's
+own form.
 
 A signed, well-formed submission is never refused: the form may have changed
 or been unpublished since the build, or the submission may have waited in
