@@ -5,9 +5,10 @@ frontend (`frontend/`). The backend is the source of truth for data; the
 frontend's zod schemas (`frontend/src/lib/cms/schemas.ts`) are the source of
 truth for validation. CI checks both against each other:
 
-- backend tests write real responses to `contract/fixtures/*.json`
-  (`uv run python manage.py export_contract_fixtures`), plus an
-  `edge-cases/` set seeded with every odd value the admin accepts;
+- `uv run python manage.py export_contract_fixtures` writes real responses
+  to `contract/fixtures/*.json`, from the demo content in a throwaway
+  database, plus an `edge-cases/` set seeded with every odd value the admin
+  accepts; a backend test fails if the committed files are out of date;
 - the frontend validates every fixture with its zod schemas
   (`pnpm contract:check`).
 
@@ -32,13 +33,16 @@ Rules for changing this contract:
 - **Format:** JSON, UTF-8. Responses carry `Cache-Control: no-store`.
 - **Errors:** non-2xx with body `{"error": {"code": "…", "message": "…"}}`
   (form intake adds `fields` for `invalid_data`). Codes in use:
-  `unauthorized` (401), `method_not_allowed` (405), `missing_ids`,
-  `too_many_ids`, `invalid_request`, `invalid_content_type`, `invalid_token`
-  (400), `preview_not_found`, `not_in_site` (404), `server_error` (500), and
+  `unauthorized` (401), `method_not_allowed` (405, with an `Allow` header,
+  checked before the token), `missing_ids`, `too_many_ids`,
+  `invalid_request`, `invalid_content_type`, `invalid_token` (400),
+  `preview_not_found`, `not_in_site` (404), `server_error` (500), and
   the form intake codes listed under that endpoint. The backend never answers
   200 with partial data. The frontend treats every
   non-2xx, timeout, malformed JSON or schema failure as a build failure (after
-  retries for network errors and 5xx on GET requests).
+  retries for network errors and 5xx on GET requests). Endpoint paths have
+  no trailing slash: `manifest/` is not an API route and answers an HTML 404
+  without the error body.
 - **Hashes:** lowercase hex SHA-256 of the canonical JSON of the object
   *without* its own `hash` key (for globals and redirects that includes
   `schema_version`). The frontend only compares hashes, never recomputes
@@ -48,12 +52,12 @@ Rules for changing this contract:
   host names appear in paths, so the same build works on a staging host and on
   the production host.
 - **Absolute URLs** appear only where the web requires them (canonical,
-  JSON-LD `@id`/`url`, robots.txt `Sitemap:` line). They use
-  `site.production_url`.
+  JSON-LD `@id`/`url` and image URLs such as `contentUrl`, robots.txt
+  `Sitemap:` line). They use `site.production_url`.
 - **Media:** files are referenced by site-relative paths under `/media/`
-  (`/media/original_images/…`, `/media/documents/…`). The R2 object key equals
-  the path without the leading slash. The backend never emits R2 URLs or
-  rendition URLs.
+  (`/media/original_images/…`, `/media/documents/…`), made absolute only
+  inside JSON-LD. The R2 object key equals the path without the leading
+  slash. The backend never emits R2 URLs or rendition URLs.
 - **Dates:** ISO 8601. Datetimes in UTC with `Z`; plain dates as `YYYY-MM-DD`.
 - **Entry ids:** opaque strings, currently `page:{pk}`.
 - **Types:** Wagtail model labels, e.g. `pages.StandardPage`.
@@ -92,9 +96,10 @@ is never older than the content.
 
 - `count` equals `entries.length`; the frontend checks it and also checks that
   the stored collection has exactly `count` items after syncing.
-- `full_rebuild_token` changes when an editor clicks **Full rebuild** or the
-  backend's serializer version changes. The frontend build wrapper runs a full
-  (`--force`) build when it differs from the last successful build.
+- `full_rebuild_token` changes when an editor clicks **Full rebuild**, when
+  the site goes live or back to staging, or when the backend's serializer
+  version changes. The frontend build wrapper runs a full (`--force`) build
+  when it differs from the last successful build.
 - A manifest with zero entries is an error on the frontend (a site always has
   a home page).
 
@@ -120,7 +125,9 @@ has queued another build anyway.
 Everything that is shared by all pages. Its `hash` is part of every page's
 `cacheKey`, so any change here re-renders every page. Keep things out of here
 that do not affect page HTML (redirects have their own endpoint for that
-reason).
+reason). The exceptions are `seo.robots_txt`, `seo.llms` and
+`seo.indexnow_key`, which only feed robots.txt, llms.txt and the IndexNow
+key file: changing them re-renders every page too.
 
 ```json
 {
@@ -208,13 +215,14 @@ reason).
 ```
 
 `from` is a percent-encoded site path; `to` is a site path or an external
-http(s) URL. Cloudflare applies `_redirects` even when a page exists at the
-source, so the backend applies Wagtail's "the page wins" rule itself and
-leaves out (listing them for editors in the admin): redirects whose source is
-a live page path or a path the website serves itself (reserved top-level
-paths, `/robots.txt`, `/llms.txt`, `/sitemap.xml`, `/sitemap-N.xml`,
-`/404.html`, and the IndexNow key file while live), self-loops, sources with a
-query string, targets that are not live pages or not web addresses.
+http(s) URL; `status` is 301 for a permanent redirect, else 302. Cloudflare
+applies `_redirects` even when a page exists at the source, so the backend
+applies Wagtail's "the page wins" rule itself and leaves out (listing them
+for editors in the admin): redirects whose source is a live page path or a
+path the website serves itself (reserved top-level paths, `/robots.txt`,
+`/llms.txt`, `/sitemap.xml`, `/sitemap-N.xml`, `/404.html`, and the IndexNow
+key file while live), self-loops, sources with a query string, targets that
+are not live pages or not web addresses.
 `/…/index.html` sources are allowed (Cloudflare serves pages at `/…/`). The
 redirects payload therefore also depends on the site status. The frontend writes the items to
 `_redirects` on every build and its `check:redirects` gate fails if a source
@@ -225,9 +233,9 @@ would hide a built page or loop. More than 2,000 items fails the build
 
 Called by the frontend's on-demand preview route
 (`/api/preview/?content_type=…&token=…`, opened by Wagtail through
-wagtail-headless-preview). Returns the draft as a normal Entry; `hash` is
-always present but may be an empty string. A page that has never been saved previews with `id`
-`page:0` (and `form.id` 0), and `first_published_at`, `last_published_at` and
+wagtail-headless-preview). Returns the draft as a normal Entry, `hash`
+included. A page that has never been saved previews with `id` `page:0` (and
+`form.id` 0), and `first_published_at`, `last_published_at` and
 `seo.sitemap.lastmod` may be null in previews.
 
 ```json
@@ -344,7 +352,8 @@ fallbacks; it renders what it gets, then applies staging rules on top.
 - The frontend merges `globals.seo.jsonld` and `entry.seo.jsonld` into one
   `<script type="application/ld+json">` with a single `@graph`, escaping `<`
   so the JSON cannot close the script tag.
-- `sitemap.include` is false for noindex pages. `sitemap.images` lists the
+- `sitemap.include` and `llms.include` are false for noindex pages and for
+  pages whose canonical URL points elsewhere. `sitemap.images` lists the
   images the page shows (main image first, then images in its content), not
   the social image.
 
