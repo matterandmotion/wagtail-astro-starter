@@ -223,6 +223,11 @@ What changed:
 - New sites: `R2_BUCKET` is a `replace-me` placeholder in
   `backend/.env.example`, so `provision.sh` blanks it and production waits
   for the real bucket name; `ALLOWED_HOSTS` includes `[::1]`.
+- Search descriptions (Promote tab) stop at 160 characters
+  (`SEARCH_DESCRIPTION_MAX_LENGTH` in `backend/config/settings/base.py`):
+  the field stops typing there, and the admin refuses longer text. Existing
+  longer descriptions are kept until the page is next edited, when the
+  editor must shorten them to save.
 - Previews may be framed by every loopback name of a local `CMS_URL`
   (`localhost`, `127.0.0.1`, `[::1]`); production framing is unchanged.
 - Frontend tests take the number of mock pages from the fixtures, so adding a

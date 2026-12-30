@@ -147,6 +147,11 @@ WAGTAILIMAGES_MAX_UPLOAD_SIZE = 20 * 1024 * 1024
 WAGTAILIMAGES_IMAGE_FORM_BASE = "core.images.ImageForm"
 IMAGE_UPLOAD_MAX_SIDE = 2560
 IMAGE_RESIZE_TOOL_URL = "https://image-optimizer.matterandmotion.studio/"
+
+# Editors cannot type a search description (meta description) longer than
+# this, the length the SEO tab's counter suggests (pages.models.HeadlessPageForm).
+SEARCH_DESCRIPTION_MAX_LENGTH = 160
+
 # Uploads pass through Cloudflare, which rejects request bodies over 100 MB.
 WAGTAILDOCS_MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 # Documents are served straight from R2 by the site's Worker; there is no

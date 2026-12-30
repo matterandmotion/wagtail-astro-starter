@@ -12,7 +12,8 @@ The page editor has two tabs that matter most:
 - **Promote**: how the page appears in search engines and when shared.
   - *For search engines*: the address (slug), a title and a description for
     search results, with character counters and a live search result
-    preview. Leave them empty to use the defaults: the page title in the
+    preview. The description stops at 160 characters, about what search
+    engines show (`SEARCH_DESCRIPTION_MAX_LENGTH`). Leave them empty to use the defaults: the page title in the
     site's title template (the site name alone on the home page), and the
     page's intro or excerpt or the site's default description.
   - *For social media*: a title, text and image for when the page is shared,

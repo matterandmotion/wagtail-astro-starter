@@ -22,6 +22,38 @@ def page_form(title, slug):
     )
 
 
+class TestSearchDescriptionLimit:
+    def edit(self, admin_client, page, description):
+        data = page_form("About", "about")
+        data["search_description"] = description
+        return admin_client.post(f"/admin/pages/{page.pk}/edit/", data)
+
+    def test_the_editor_stops_typing_at_the_limit(self, home, admin_client, settings):
+        page = standard_page(home, "About")
+        response = admin_client.get(f"/admin/pages/{page.pk}/edit/")
+        assert f'maxlength="{settings.SEARCH_DESCRIPTION_MAX_LENGTH}"' in response.content.decode()
+
+    def test_a_description_at_the_limit_is_published(self, home, admin_client, settings):
+        page = standard_page(home, "About")
+        description = "x" * settings.SEARCH_DESCRIPTION_MAX_LENGTH
+        assert self.edit(admin_client, page, description).status_code == 302
+        page.refresh_from_db()
+        assert page.search_description == description
+
+    def test_a_longer_description_is_refused(self, home, admin_client, settings):
+        page = standard_page(home, "About", search_description="Short.")
+        response = self.edit(admin_client, page, "x" * (settings.SEARCH_DESCRIPTION_MAX_LENGTH + 1))
+        assert response.status_code == 200
+        assert "at most 160 characters" in response.content.decode()
+        page.refresh_from_db()
+        assert page.search_description == "Short."
+
+    def test_a_site_can_change_the_limit(self, home, admin_client, settings):
+        settings.SEARCH_DESCRIPTION_MAX_LENGTH = 200
+        page = standard_page(home, "About")
+        assert self.edit(admin_client, page, "x" * 200).status_code == 302
+
+
 class TestReservedSlugs:
     @pytest.mark.parametrize(
         ("slug", "reserved"),
