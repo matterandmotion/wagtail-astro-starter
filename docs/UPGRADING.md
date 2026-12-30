@@ -10,7 +10,7 @@ takes a starter release.
 | Wagtail | latest **LTS** only; move only between LTS releases | 7.4 LTS (`>=7.4.5,<7.5`) |
 | Django | the LTS release the Wagtail LTS supports | 5.2 LTS |
 | Python | the newest version the Wagtail LTS supports | 3.14 |
-| Astro, `@astrojs/cloudflare`, `cf` | **latest** release, pinned exactly | 7.5.3, 15.0.0, 1.4.0 |
+| Astro, `@astrojs/cloudflare`, `cf` | **latest** release, pinned exactly | 7.5.4, 15.0.0, 1.4.0 |
 | Node | the LTS line the adapter needs (`frontend/.node-version`, `engines`) | 24 (≥ 24.22) |
 | `wagtail-headless-seo` | supports every Wagtail LTS and the latest release | 0.1.0 (`>=0.1,<0.2`) |
 | Other packages | latest compatible; a Wagtail package must support every LTS in use | |
@@ -186,6 +186,50 @@ migrations run on deploy. If a release changes what it serializes, bump
 Each starter release adds its entry here, newest first: anything an
 operator must do by hand when rolling that release out (re-running
 `ops/host/bootstrap.sh`, new secrets, one-off commands).
+
+### v0.3.0
+
+By hand, in this order:
+
+1. **Each VPS:** re-run `sudo ops/host/bootstrap.sh` from a checkout of this
+   release. It installs the updated host kit and creates
+   `/etc/ssl/wagtail-sites/` (root, mode 700), where `provision.sh` expects
+   certificates.
+2. **Each site, before deploying:** production now refuses to start unless
+   `FRONTEND_URL` in `/etc/wagtail-sites/env/<site>.env` is an `https://`
+   URL. Staging hosts are https too, so this only catches a leftover
+   `http://localhost` value; a deploy that hits it fails its health check and
+   rolls back.
+3. **Each site, after deploying:** run **Full rebuild** once (admin ›
+   Deployments), as after every Astro upgrade.
+
+What changed:
+
+- Content that cannot be serialized no longer blocks builds silently: the
+  dashboard and the Deployments page say "The website is not being updated"
+  and name the page and the error (migration `headless.0007`, additive, safe
+  with the previous release's code). See RUNBOOKS.md, "Content cannot be
+  prepared".
+- `check:seo` enforces every staging rule: no `Sitemap:` line in robots.txt,
+  no IndexNow key or key file, none of the three verification tags. A live
+  build fails without its `Sitemap:` line, and every build needs a
+  robots.txt. Sites that render robots.txt as the starter does need nothing.
+- Task results older than 14 days are deleted nightly, after snapshot
+  verification (`verify.service`, installed by each site's next deploy).
+- `headless.E003` checks the blocks of every page StreamField, not only
+  `BodyBlock`. CI also checks that the backend and the frontend reserve the
+  same top-level slugs.
+- New sites: `R2_BUCKET` is a `replace-me` placeholder in
+  `backend/.env.example`, so `provision.sh` blanks it and production waits
+  for the real bucket name; `ALLOWED_HOSTS` includes `[::1]`.
+- Previews may be framed by every loopback name of a local `CMS_URL`
+  (`localhost`, `127.0.0.1`, `[::1]`); production framing is unchanged.
+- Frontend tests take the number of mock pages from the fixtures, so adding a
+  page type no longer breaks them. A site that edited those tests may get a
+  merge conflict there: keep the starter's version.
+- Astro 7.5.4 (Vite still pinned at 8.4.5); rich text styles only links with
+  an `href`; the unused `documentSchema` is removed; many docs corrected
+  against the code.
 
 ### v0.2.2
 

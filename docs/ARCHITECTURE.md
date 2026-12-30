@@ -438,6 +438,7 @@ every URL is submitted. **Return to staging** does the same in reverse
 | Backend asleep when a build starts | The manifest request wakes it (about a second); the client allows 30 s per attempt and retries. |
 | Backend down or unreachable during a build | Requests fail after 4 attempts, the build fails, the previous deployment stays live, the next build is a full one. Publishing again (or **Rebuild now**) once the backend is back triggers a new build. |
 | Wrong token, unknown `schema_version`, malformed JSON, zod failure | The build fails at once with the endpoint and the reason; the live site is unchanged. |
+| A page or setting cannot be serialized (a serializer raises) | Every drain stops at that key, so the manifest answers 500 and every build fails until it is fixed. The error is kept on the key's dirty row, and the dashboard and the Deployments page show "The website is not being updated" with the page and the error. It clears by itself once the key serializes or is no longer needed (see RUNBOOKS.md, "Content cannot be prepared"). |
 | Manifest count mismatch, zero pages, duplicate paths | The build fails before the content store is touched. |
 | A page unpublished or edited while the build syncs | The entry is reported missing or its hash differs from the manifest: the build fails, and the change has already queued another build. |
 | More than 2,000 redirects | The build fails (Cloudflare's limit for static redirects). |
