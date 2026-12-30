@@ -12,9 +12,9 @@ Where to look:
 | deployments and build outcomes | admin › Deployments |
 | build logs | the Worker's build history in Cloudflare |
 | Worker logs (forms, media, previews) | the Worker's Observability tab in Cloudflare (enabled in `cloudflare.config.ts`) |
-| backend logs | `journalctl -u site-X-web -u site-X-worker` |
-| timers | `journalctl -u site-X-tick -u site-X-verify` |
-| deploys | `journalctl -t site-X-deploy`, `/srv/sites/X/deploys.log` |
+| backend logs | `sudo journalctl -u site-X-web -u site-X-worker` |
+| timers | `sudo journalctl -u site-X-tick -u site-X-verify` |
+| deploys | `sudo journalctl -t site-X-deploy`, `/srv/sites/X/deploys.log` |
 
 ## Build failing
 
@@ -24,7 +24,8 @@ exited with an error after the content synced has already been retried once
 as a full build (`[build] retrying as a full build`); a failed gate is not
 retried. The previous deployment stays live, the next build is a full one,
 and editors see "The website was not updated" on the dashboard until a
-deployment succeeds.
+deployment succeeds. A build started by a push to the repository is not a
+deployment in the admin: its failure shows only in Cloudflare.
 
 | Error contains | Cause | Fix |
 | --- | --- | --- |
@@ -64,7 +65,7 @@ content), or `pnpm build:mock` for code problems.
      [Snapshot drift](#snapshot-drift-reported).
    - *Scheduled* for more than a few minutes: the task worker is not running
      tasks. If the backend is asleep the next `tick` (every 5 minutes) runs
-     them; otherwise check `journalctl -u site-X-worker`.
+     them; otherwise check `sudo journalctl -u site-X-worker`.
    - *Skipped (no deploy hook configured)*: set `CLOUDFLARE_DEPLOY_HOOK_URL`
      ([DEPLOYMENT.md](DEPLOYMENT.md#5-connect-the-backend-to-workers-builds)).
    - *Waiting to retry*: the deploy hook call failed (the message says why);
@@ -88,9 +89,10 @@ content), or `pnpm build:mock` for code problems.
 ## Snapshot drift reported
 
 The nightly `verify_snapshots` logs
-`Snapshot drift repaired for N keys: …` (`journalctl -u site-X-verify`). The
-snapshots are already repaired and a build was scheduled; the warning means
-an invalidation rule missed a dependency.
+`Snapshot drift repaired for N keys: …`
+(`sudo journalctl -u site-X-verify`). The snapshots are already repaired and
+a build was scheduled; the warning means an invalidation rule missed a
+dependency.
 
 1. Find what changed shortly before for those keys (an image, a snippet, a
    setting, a page they link to) in the admin's history or logs.
@@ -134,7 +136,7 @@ so deal with them before then.
    | `timed out`, `network error`, `HTTP 502/503/504` | backend not reachable | [Backend not waking](#backend-not-waking) |
    | `HTTP 500` | backend error | backend logs |
    | `HTTP 400 invalid_payload` / `too_large` | the Worker sent something the backend cannot read (a bug, or a frontend and backend on different contract versions) | enter the submission by hand; report the bug |
-   | `HTTP 404` | `CMS_URL` points at the wrong place, or a backend older than this starter (`form_not_found`) | fix `CMS_URL`, or deploy the backend; enter the submission by hand |
+   | `HTTP 404` | `CMS_URL` points at the wrong place (the backend itself never answers a delivery with 404) | fix `CMS_URL`; enter the submission by hand |
    | `forms.misconfigured` | `CMS_URL` or `FORMS_SIGNING_SECRET` missing on the Worker | set it; the batch is retried hourly, so deliveries resume within an hour (each hour uses up one of the 12 retries) |
 
 2. Retried deliveries recover by themselves once the cause is fixed (up to
@@ -167,13 +169,13 @@ show "CMS unavailable", deliveries retry.
 
 1. `systemctl status site-X-proxy.socket site-X-proxy.service site-X-web.service`
    and `systemctl --failed`.
-2. `journalctl -u site-X-web -n 100`. Common causes:
+2. `sudo journalctl -u site-X-web -n 100`. Common causes:
    - `Missing required environment variables: …` after editing
      `/etc/wagtail-sites/env/X.env`: fill them in (`sudoedit`);
    - killed for memory (`MemoryMax`): raise `WEB_MEMORY_HIGH/MAX` (and, if
      the whole site hits its cap, `SITE_MEMORY_MAX`) in
      `/etc/wagtail-sites/sites/X.conf`, then redeploy the live ref;
-   - a failed migration or deploy: `journalctl -t site-X-deploy`.
+   - a failed migration or deploy: `sudo journalctl -t site-X-deploy`.
 3. Probe the backend directly:
    `sudo curl -s --unix-socket /run/wagtail-sites/X.sock -H 'X-Forwarded-Proto: https' http://cms.example.com/healthz`
    should print `{"ok": true}`; `{"ok": false}` means the database is down
@@ -182,8 +184,12 @@ show "CMS unavailable", deliveries retry.
    Cloudflare DNS record (proxied) and SSL mode (Full (strict)), the Origin
    CA certificate's expiry, and `systemctl status wagtail-sites-cloudflare-ips.timer`
    (the firewall allows only Cloudflare's ranges).
-5. Restart: `sudo systemctl restart site-X-proxy.socket`, or
-   `sudo systemctl try-restart site-X-web` after an environment change.
+5. Restart: `sudo systemctl try-restart site-X-web` restarts a running
+   backend with its worker and proxy, for example after an environment
+   change; an idle site is left alone and reads the file on its next start.
+   `sudo systemctl restart site-X-proxy.socket` restarts only the socket
+   Nginx connects to and the proxy, not gunicorn or the worker: use it when
+   `systemctl status` shows the socket failed.
    `ssh X@vps.example.com rollback` returns to the previous release.
 
 ## Disk or memory pressure on the VPS
@@ -191,7 +197,7 @@ show "CMS unavailable", deliveries retry.
 **Memory.** All backends share `site.slice` (pressure from 65% of RAM, hard
 limit 70%), each with its own limits.
 
-- `systemd-cgtop` shows the heaviest units; `journalctl -k | grep -i oom`
+- `systemd-cgtop` shows the heaviest units; `sudo journalctl -k | grep -i oom`
   shows kills.
 - A site that is always awake: something keeps requesting it (an uptime
   monitor on the CMS, a crawler on the admin). Check Nginx's access log.
@@ -208,7 +214,7 @@ limit 70%), each with its own limits.
 - `du -sh /srv/sites/*/releases`: lower `KEEP_RELEASES` (minimum 2) in the
   site's `X.conf`; pruning happens on the next deploy;
 - `du -sh /srv/sites/*/.cache`: `sudo -u X -H /usr/local/bin/uv cache prune`;
-- `journalctl --disk-usage`: `sudo journalctl --vacuum-size=1G`;
+- `sudo journalctl --disk-usage`: `sudo journalctl --vacuum-size=1G`;
 - `sudo -u postgres psql -c '\l+'` for database sizes (form submissions and
   page revisions grow).
 
