@@ -216,7 +216,7 @@ and for other hosts on every build.
 3. Onboard the sending domain to Cloudflare Email Service. Recipients outside
    your verified addresses need a paid Workers plan.
 4. Set the Worker secrets, e.g.
-   `npx cf workers secrets update TURNSTILE_SECRET_KEY --worker <site> --text …`
+   `npx cf workers secrets update TURNSTILE_SECRET_KEY --worker <site> --type secret_text --text …`
    for `CMS_PREVIEW_TOKEN`, `TURNSTILE_SECRET_KEY` and `FORMS_SIGNING_SECRET`.
 5. Attach the custom domain (`workersDev` and preview URLs are off).
 6. In the backend: `FRONTEND_URL` is this site (previews open
