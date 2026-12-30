@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: No tracked symlinks, env files or files over 5 MB
         run: bash .github/scripts/check-hygiene.sh
+      - name: Backend and frontend reserve the same top-level slugs
+        run: python3 .github/scripts/check-reserved-slugs.py
 
   backend:
     name: Backend

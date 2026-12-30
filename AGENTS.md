@@ -43,6 +43,7 @@ bash ops/tests/run.sh
 
 # repository
 bash .github/scripts/check-hygiene.sh
+python3 .github/scripts/check-reserved-slugs.py
 ```
 
 End to end (CI runs it once the backend and frontend jobs pass):
@@ -107,4 +108,5 @@ Never break these. If a task seems to need it, stop and say so.
   (deploys roll back code, not the database): see "Migrations are not rolled
   back" in [ops/README.md](ops/README.md).
 - Reserved top-level slugs (`api`, `media`, `cdn-cgi`, `404`, `500`, anything
-  starting with `_`) are enforced on both sides; keep the two lists in sync.
+  starting with `_`) are enforced on both sides; keep the two lists in sync
+  (`.github/scripts/check-reserved-slugs.py` compares them).
