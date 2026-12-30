@@ -10,7 +10,7 @@ takes a starter release.
 | Wagtail | latest **LTS** only; move only between LTS releases | 7.4 LTS (`>=7.4.5,<7.5`) |
 | Django | the LTS release the Wagtail LTS supports | 5.2 LTS |
 | Python | the newest version the Wagtail LTS supports | 3.14 |
-| Astro, `@astrojs/cloudflare`, `cf` | **latest** release, pinned exactly | 7.5.1, 15.0.0, 1.1.0 |
+| Astro, `@astrojs/cloudflare`, `cf` | **latest** release, pinned exactly | 7.5.3, 15.0.0, 1.4.0 |
 | Node | the LTS line the adapter needs (`frontend/.node-version`, `engines`) | 24 (≥ 24.22) |
 | `wagtail-headless-seo` | supports every Wagtail LTS and the latest release | 0.1.0 (`>=0.1,<0.2`) |
 | Other packages | latest compatible; a Wagtail package must support every LTS in use | |
@@ -69,8 +69,10 @@ backend checks from [AGENTS.md](../AGENTS.md).
 5. Regenerate the contract fixtures
    (`uv run python manage.py export_contract_fixtures`) and look at the diff.
    If serialized output changed for unchanged content, bump
-   `SERIALIZER_VERSION` (`backend/headless/serializers/__init__.py`): every
-   site then runs a full rebuild on its next build.
+   `SERIALIZER_VERSION` (`backend/headless/serializers/__init__.py`) and
+   regenerate the fixtures again (the version is part of the manifest's
+   `full_rebuild_token`): every site then runs a full rebuild on its next
+   build.
 
 **A new Python version** also needs the interpreter on every VPS before any
 site deploys with it: deploys never download Python. Update
@@ -82,14 +84,18 @@ you need) on each host from the new starter checkout.
 
 - **Additive change** (a new field): backend first. Serialize it, regenerate
   the fixtures, then teach the frontend schema and templates to use it. Old
-  frontends ignore unknown fields.
+  frontends ignore unknown fields. A field added to an existing type also
+  changes the output for unchanged content, so bump `SERIALIZER_VERSION` as
+  well (below), before regenerating the fixtures: the version is part of
+  the manifest's `full_rebuild_token`, which the fixtures hold.
 - **Breaking change** (remove, rename, change meaning): bump `SCHEMA_VERSION`
   in `backend/headless/serializers/__init__.py` and
   `frontend/src/lib/cms/schemas.ts` together. A frontend refuses to build
   against a schema version it does not know, so deploy the backend and the
   frontend of a site in the same window; the live site keeps serving the last
   good build in between.
-- **Output change for the same content**: bump `SERIALIZER_VERSION`.
+- **Output change for the same content**: bump `SERIALIZER_VERSION`, then
+  regenerate the fixtures.
 
 ### Ops
 
