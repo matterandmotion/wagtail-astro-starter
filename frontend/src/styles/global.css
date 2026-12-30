@@ -31,7 +31,9 @@
     font-size: var(--text-xl);
     font-weight: 600;
   }
-  .rich-text :where(a) {
+  /* The backend sends a link to a page that is not live as <a> without href:
+     it must read as plain text. */
+  .rich-text :where(a[href]) {
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
