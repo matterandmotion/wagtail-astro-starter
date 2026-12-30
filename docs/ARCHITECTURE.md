@@ -45,7 +45,7 @@ JSON, `Cache-Control: no-store`):
 
 | Endpoint | Used by | Notes |
 | --- | --- | --- |
-| `GET manifest` | build | id, hash, path and type of every routable page; globals and redirects hashes; `full_rebuild_token` |
+| `GET manifest` | build | id, hash, path and type of every routable page; `full_rebuild_token`; globals and redirects hashes (validated, not used: the build fetches both every time) |
 | `GET entries?ids=` | build | up to 100 entries per request, from snapshots |
 | `GET globals` | build, preview | site status, SEO, tracking, navigation, footer, image quality |
 | `GET redirects` | build | Wagtail redirects, written to `_redirects` |
@@ -174,11 +174,14 @@ Workers Builds runs `pnpm run build` in `frontend/`, which is
    these hold, otherwise an **incremental** one:
    - there is no Astro incremental cache or no record of a previous
      successful build (first build, cache expired, or the last build failed);
+   - the record was written by another version of the wrapper (its
+     `STATE_VERSION`);
    - an input Astro does not track changed: `astro.config.*`,
      `cloudflare.config.*`, middleware, integrations,
-     `src/content.config.*`, `src/lib/cms/**`, the wrapper itself,
-     `SITE_URL`, `IMAGE_TRANSFORMS`, any `PUBLIC_*` variable, or the Node
-     major version (`scripts/lib/fingerprint.mjs`);
+     `src/content.config.*`, `src/lib/cms/**`, the wrapper itself
+     (`scripts/build.mjs`, `scripts/lib/**`), `SITE_URL`,
+     `IMAGE_TRANSFORMS`, any `PUBLIC_*` variable, or the Node major version
+     (`scripts/lib/fingerprint.mjs`);
    - the manifest's `full_rebuild_token` differs from the last good build's;
    - the last full build is 7 days old or more;
    - `ASTRO_INCREMENTAL=0` is set (the kill switch).
@@ -188,9 +191,12 @@ Workers Builds runs `pnpm run build` in `frontend/`, which is
 5. Run the gates. If an incremental `astro build` exits with an error after
    every loader's content sync completed, run `astro build --force` and the
    gates once more: a stale cache or an Astro bug is then out of the way. A
-   content problem (the CMS unreachable, an invalid entry, a failed gate)
-   would fail a full build the same way and is not retried, nor is a build
-   stopped by a signal.
+   failure before the sync completed (the CMS unreachable, an invalid entry)
+   or a failed gate would fail a full build the same way and is not retried,
+   nor is a build stopped by a signal. An error thrown while rendering (a
+   reserved path, more than 2,000 redirects, a block without a component)
+   cannot be told apart from a cache problem, so it is retried, and fails
+   again.
 6. If it still fails, delete the new output, put the previous output back
    and exit non-zero. Because the record was deleted, the next build is a
    full one.
@@ -257,7 +263,7 @@ Run by the wrapper after `astro build`; each can be run alone with
 | `check:links` | an internal link points at no page, file or redirect |
 | `check:redirects` | a `_redirects` rule's source is a built page or file (Cloudflare would redirect before serving it), a rule redirects to itself, or a line is not `from to status`. Allowed: an old `…/index.html` address (Cloudflare serves pages at `…/`) and, with a warning, a file from `public/` |
 | `check:assets` | a page references an `/_astro/` file that is not in the output (a cached page pointing at an old bundle) |
-| `check:seo` | a page lacks exactly one title, description, canonical, robots meta or JSON-LD graph; a staging page is indexable or loads a tracker (a tracker host, the tracking component, or a tracker id set in the CMS); a live site is noindex everywhere; `_headers` gives the wrong `X-Robots-Tag` for the production host or for other hosts |
+| `check:seo` | a page lacks exactly one title, description, canonical, robots meta or JSON-LD graph; there is no robots.txt; in staging, a page is indexable, loads a tracker (a tracker host, the tracking component, or a tracker id set in the CMS) or has a Google, Bing or Facebook verification meta, robots.txt has a `Sitemap:` line, the globals carry an IndexNow key or the output has a key file; on a live site, every page is noindex or robots.txt has no `Sitemap:` line; `_headers` gives the wrong `X-Robots-Tag` for the production host or for other hosts |
 | `check:bundle` | the Worker code contains content data (an on-demand route imported the content store) or is over 1 MiB gzipped |
 
 The site status the gates check against comes from the sync record, never
@@ -305,7 +311,8 @@ transformations:
 
 - fluid images: widths from 320 to 2560 px, never wider than the original,
   with `sizes` multiplied by 1.25 so images stay crisp;
-- fixed-size images: 1x, 2x and 3x density candidates;
+- fixed-size images: 1x, 2x and 3x density candidates, leaving out those
+  wider than the original;
 - crops (`aspectRatio`) centre on the editor's focal point;
 - social images: a 1200×630 JPEG crop;
 - quality from **Settings › Images** (default 85).
@@ -329,8 +336,9 @@ runs in the Worker on each request: it fetches the draft and the globals with
 same templates with a "Preview" badge, no trackers and forms disabled.
 Responses are `no-store`, `noindex` and may be framed only by `CMS_URL`'s
 origin. Failures render a short page: 400 for an incomplete link, 404 for an
-expired preview, 502 for a token or contract problem, 503 when the backend is
-unreachable. The route never imports the content store.
+expired preview, 500 when `CMS_URL` or `CMS_PREVIEW_TOKEN` is not set, 502
+for a token or contract problem, 503 when the backend is unreachable. The
+route never imports the content store.
 
 ## Forms
 
@@ -346,18 +354,21 @@ public files).
 | Step | On failure |
 | --- | --- |
 | look up the form in the registry | 404 |
+| read the body | 413 over 64 KiB, 415 another content type, 400 an unreadable body (`invalid_payload`) or a file (`files_not_supported`) |
 | honeypot field filled | answers success, keeps nothing |
 | Turnstile Siteverify | 403 rejected, 503 Siteverify unreachable |
 | validate every field by its Wagtail type | 400 with field errors |
-| send to `FORMS_QUEUE` | 503, nothing sent: the visitor tries again |
+| send to `FORMS_QUEUE` | 413 if the submission is too large for a message; 503, nothing sent: the visitor tries again |
 | notification email via Cloudflare Email Service, after responding | logged (`forms.email_failed`); the submission still reaches Wagtail |
 
 Browsers without JavaScript get a 303 back to the page (`#form-success` or
-`#form-error`); the enhanced form gets JSON. On success the page fires
-`generate_lead` (GA4, GTM) and `Lead` (Meta Pixel) when those trackers run.
-The queue is the durable record, so a failed email never makes a visitor
-resubmit. The mailer sits behind a small interface
-(`src/lib/forms/mailer.ts`) so another provider can replace Email Service.
+`#form-error`); the enhanced form gets JSON. Turnstile needs JavaScript,
+though, so without it the spam check always fails and the visitor lands on
+`#form-error`. On success the page fires `generate_lead` (GA4, GTM) and
+`Lead` (Meta Pixel) when those trackers run. The queue is the durable
+record, so a failed email never makes a visitor resubmit. The mailer sits
+behind a small interface (`src/lib/forms/mailer.ts`) so another provider
+can replace Email Service.
 
 The queue consumer posts each submission to
 `/api/headless/v1/forms/{id}/submissions`, signed with
@@ -401,7 +412,7 @@ and changes only through **Settings › Go-live checklist**.
 | | Staging | Live |
 | --- | --- | --- |
 | robots meta | `noindex, nofollow` on every page | each page's own setting |
-| `X-Robots-Tag` (`_headers`, media) | `noindex` on every host | none on the production host, `noindex` on every other host |
+| `X-Robots-Tag` (`_headers`, media) | `noindex, nofollow` on static files and `noindex` on media, on every host | none on the production host, the same as in staging on every other host |
 | robots.txt | allows crawling, no `Sitemap:` line | crawler and AI rules, `Sitemap:` line |
 | GA4, GTM, Meta Pixel, verification tags | never rendered | rendered if set |
 | IndexNow | no key, no submissions | key file served, changed URLs submitted after each successful deploy |
@@ -430,7 +441,7 @@ every URL is submitted. **Return to staging** does the same in reverse
 | A page unpublished or edited while the build syncs | The entry is reported missing or its hash differs from the manifest: the build fails, and the change has already queued another build. |
 | More than 2,000 redirects | The build fails (Cloudflare's limit for static redirects). |
 | An incremental `astro build` fails after the content synced | Retried once as a full build in the same run; if that fails too, as below. |
-| A gate fails | The previous output is restored, the build fails, the next build is a full one. Editors see "The website was not updated" on the dashboard. |
+| A gate fails | The previous output is restored, the build fails, the next build is a full one. Editors see "The website was not updated" on the dashboard, unless a push to the repository started the build (it has no deployment in the admin; only Cloudflare shows it). |
 | Deploy hook call fails | Retried after 1, 5 and 15 minutes; then the deployment shows "Could not trigger" and every editor's dashboard says so. **Rebuild now** tries again. A newer deployment triggered meanwhile replaces one waiting to retry ("Included in a newer deployment"). |
 | Build status cannot be fetched | The deployment stays pending and is checked again; without API credentials outcomes are never shown (the admin says so) and IndexNow is never sent. |
 | A Wagtail redirect's source is a live page or an address the website serves (robots.txt, sitemaps, llms.txt, the 404 page, the IndexNow key file, `/api/`, `/media/`, `/_…`), or it loops | Left out of `_redirects` (a page wins, as in Wagtail) and listed on the Deployments page; `check:redirects` fails the build if one gets through. |
