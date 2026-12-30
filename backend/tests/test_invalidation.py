@@ -13,7 +13,7 @@ from wagtail_headless_seo.models import (
 
 from headless.dependencies import GLOBALS_KEY, REDIRECTS_KEY
 from headless.models import DirtyKey, Snapshot
-from headless.snapshots import mark_all_dirty
+from headless.snapshots import SnapshotError, mark_all_dirty
 from pages.models import ArticleIndexPage, Person, StandardPage
 from site_settings.models import FooterSettings, NavigationSettings
 
@@ -531,16 +531,97 @@ class TestDraining:
         assert Snapshot.objects.filter(key__in=[GLOBALS_KEY, REDIRECTS_KEY]).count() == 2
 
     def test_a_failing_serializer_fails_the_drain_and_keeps_the_key(
-        self, home, built, monkeypatch, api
+        self, home, built, api, broken_pages
     ):
         page = standard_page(home, "About")
-        from headless import snapshots
+        broken_pages.add(page.pk)
 
-        def broken(snapshot_key):
-            raise ValueError("boom")
-
-        monkeypatch.setattr(snapshots, "compute", broken)
         response = api.get("/api/headless/v1/manifest")
 
         assert response.status_code == 500
         assert key(page) in dirty_keys()
+        with pytest.raises(
+            SnapshotError, match=f"Could not serialize {key(page)}: ValueError: cannot serialize"
+        ):
+            settle()
+
+
+class TestSerializationFailures:
+    """A key that cannot be serialized blocks every drain; the admin is told which and why."""
+
+    def test_the_failure_is_recorded_until_the_key_serializes(self, home, built, broken_pages):
+        page = standard_page(home, "About")
+        broken_pages.add(page.pk)
+        with pytest.raises(SnapshotError):
+            settle()
+        failing = DirtyKey.objects.get(key=key(page))
+        assert failing.error == "ValueError: cannot serialize About"
+        assert failing.failing_since is not None
+
+        # Publishing again marks it again: it keeps failing since the first time,
+        # with the latest error.
+        page.title = "About us"
+        page.save_revision().publish()
+        assert DirtyKey.objects.get(key=key(page)).error == "ValueError: cannot serialize About"
+        with pytest.raises(SnapshotError):
+            settle()
+        again = DirtyKey.objects.get(key=key(page))
+        assert again.failing_since == failing.failing_since
+        assert again.error == "ValueError: cannot serialize About us"
+
+        broken_pages.clear()
+        assert key(page) in settle()
+        assert not dirty_keys()
+        assert payload(page)["title"] == "About us"
+
+    def test_the_failure_clears_once_the_key_is_no_longer_needed(self, home, built, broken_pages):
+        page = standard_page(home, "About")
+        broken_pages.add(page.pk)
+        with pytest.raises(SnapshotError):
+            settle()
+
+        page.unpublish()
+        settle()
+
+        assert not dirty_keys()
+        assert not Snapshot.objects.filter(key=key(page)).exists()
+
+    def test_a_key_marked_again_while_it_serializes_loses_its_failure(
+        self, home, built, broken_pages, monkeypatch
+    ):
+        page = standard_page(home, "About")
+        broken_pages.add(page.pk)
+        with pytest.raises(SnapshotError):
+            settle()
+        broken_pages.clear()
+        from headless import snapshots
+
+        original = snapshots.compute
+
+        def compute_and_remark(snapshot_key):
+            snapshots.mark_dirty([snapshot_key])
+            return original(snapshot_key)
+
+        monkeypatch.setattr(snapshots, "compute", compute_and_remark)
+        snapshots._process(key(page))
+
+        remarked = DirtyKey.objects.get(key=key(page))
+        assert (remarked.failing_since, remarked.error) == (None, "")
+
+    def test_a_database_error_is_recorded_too(self, home, built, monkeypatch):
+        """On PostgreSQL the failed query aborts the transaction; the record is written after it."""
+        from django.db import connection
+
+        from headless.serializers.pages import StandardPageSerializer
+
+        page = standard_page(home, "About")
+
+        def data(self, page):
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT * FROM no_such_table")
+
+        monkeypatch.setattr(StandardPageSerializer, "data", data)
+        with pytest.raises(SnapshotError, match="no_such_table"):
+            settle()
+
+        assert "no_such_table" in DirtyKey.objects.get(key=key(page)).error

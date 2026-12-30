@@ -1,0 +1,27 @@
+{% load wagtailadmin_tags %}
+{# Each listed key stops every drain, so nothing reaches the website until it is fixed (headless.snapshots). #}
+{% help_block status="critical" %}
+    <p>
+        <strong>The website is not being updated.</strong>
+        This content cannot be prepared for the website, and until it can, no change
+        reaches the website:
+    </p>
+    <ul>
+        {% for failure in serialization_failures %}
+            <li>
+                {% if failure.page %}
+                    <a href="{% url 'wagtailadmin_pages:edit' failure.page.pk %}">{{ failure.page.get_admin_display_title }}</a>
+                {% else %}
+                    {{ failure.label }}
+                {% endif %}
+                (failing for {{ failure.failing_since|timesince }}):
+                <code>{{ failure.error|truncatechars:500 }}</code>
+            </li>
+        {% endfor %}
+    </ul>
+    <p>
+        Correct the content and publish it again, or ask a developer to fix the code. The
+        website catches up with every change as soon as the content can be prepared{% if can_trigger %};
+        <strong>Rebuild now</strong> tries again at once{% endif %}.
+    </p>
+{% endhelp_block %}

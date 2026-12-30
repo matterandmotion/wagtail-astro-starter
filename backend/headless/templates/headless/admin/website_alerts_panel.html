@@ -1,7 +1,10 @@
 {% load wagtailadmin_tags %}
 {# Rendered first on the dashboard, and only when there is something to act on. #}
-{% if failed_deployment or intakes_to_review or unusable_addresses %}
+{% if serialization_failures or failed_deployment or intakes_to_review or unusable_addresses %}
     {% panel id="website-alerts" heading="Needs attention" classname="w-panel--dashboard" %}
+        {% if serialization_failures %}
+            {% include "headless/admin/serialization_failures.html" %}
+        {% endif %}
         {% if failed_deployment %}
             {% help_block status="critical" %}
                 <p>

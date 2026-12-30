@@ -59,6 +59,9 @@ content), or `pnpm build:mock` for code problems.
 
 ## Site not updating after publish
 
+If the dashboard says **The website is not being updated**, see
+[Content cannot be prepared](#content-cannot-be-prepared) first.
+
 1. **Admin › Deployments**: is there a deployment after the publish?
    - *None*: the change did not alter any snapshot (a draft, or an edit that
      does not change the published output). If you expected one, see
@@ -85,6 +88,25 @@ content), or `pnpm build:mock` for code problems.
    build log's `pages: N fetched` line). A scheduled page publishes within 5
    minutes of its time, then builds.
 3. Still stale: **Full rebuild**.
+
+## Content cannot be prepared
+
+The dashboard and admin › Deployments say **The website is not being
+updated** and name the page (with a link to edit it), the site-wide content
+or the redirects that cannot be serialized, with the error. Every snapshot
+update stops there, so no change reaches the website, not even to other
+pages: builds fail with `HTTP 500 (server_error` from the manifest, and a
+deployment ends as "Could not trigger" (`Content snapshots could not be
+updated: Could not serialize page:N: …`). The traceback is in the backend
+logs (`Headless API request failed`, or the failed `process_dirty_snapshots`
+task in `journalctl -u site-X-worker`).
+
+1. Content the serializer cannot handle: correct it in the page or setting
+   named and publish. A bug in a serializer: fix it, add a test and deploy.
+2. The alert goes as soon as that content serializes, or is no longer needed
+   (the page is unpublished or deleted). The next update (a publish, the
+   deploy's `rebuild_snapshots`) or **Rebuild now** then brings the website
+   up to date with every change made meanwhile.
 
 ## Snapshot drift reported
 
