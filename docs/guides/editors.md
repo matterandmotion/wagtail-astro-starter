@@ -53,9 +53,9 @@ and no analytics run.
 ## Publishing: when does the website change?
 
 - **Publish** saves the page and schedules a website rebuild. The website
-  waits about a minute after your last change, so that changes you make
-  together go out together, then rebuilds. The rebuild itself usually takes
-  a few minutes; only the pages that changed are rebuilt.
+  waits about a minute after your first change, so that changes you make
+  in that minute go out together, then rebuilds. The rebuild itself usually
+  takes a few minutes; only the pages that changed are rebuilt.
 - **Save draft** never changes the website.
 - **Scheduled publishing** (a go-live date set in the page's status panel)
   goes out within 5 minutes of the time you set, followed by a rebuild.
@@ -71,7 +71,7 @@ says "The website was not updated" when the latest rebuild failed.
 
 | Status | Meaning |
 | --- | --- |
-| Scheduled | waiting for the short delay after the last change |
+| Scheduled | waiting for the short delay after the first change |
 | Triggering, Queued, Building | the website is being rebuilt |
 | Merged into a queued build | your change joined a rebuild that was already waiting |
 | Waiting to retry | Cloudflare could not be reached; it tries again within 15 minutes |
@@ -106,10 +106,11 @@ goes live as it is.
 
 **Settings › Go-live checklist** shows what is ready and what is missing.
 Required checks must pass before **Go live** works; the others are
-recommendations (organization name, default description, default share
-image, analytics). Going live rebuilds every page and tells search engines
-about all of them. **Return to staging** hides the site again. Only users
-allowed to change the site status see these buttons.
+recommendations (previews open on the production domain, organization name,
+default description, default share image, analytics). Going live rebuilds
+every page and tells search engines about all of them. **Return to
+staging** hides the site again. Only users allowed to change the site
+status see these buttons.
 
 ## Settings
 
