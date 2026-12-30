@@ -176,13 +176,13 @@ class TestSystemChecks:
 
         monkeypatch.delitem(blocks.BLOCK_SERIALIZERS, "quote")
         errors = checks.check_serializers_cover_content(app_configs=None)
-        assert [(error.id, error.msg) for error in errors] == [
-            (
-                "headless.E003",
-                "Block 'quote' (in pages.ArticlePage.body, pages.HomePage.body, "
-                "pages.StandardPage.body) has no headless serializer.",
-            )
-        ]
+        assert [error.id for error in errors] == ["headless.E003"]
+        # Not the whole list of fields: a site's own page types with a body add
+        # theirs to it, and this test should not need editing for each one.
+        message = errors[0].msg
+        assert message.startswith("Block 'quote' (in ")
+        assert message.endswith(") has no headless serializer.")
+        assert "pages.StandardPage.body" in message
 
     def test_blocks_of_every_page_stream_field_need_serializers(self, monkeypatch):
         from wagtail.blocks import StreamBlock

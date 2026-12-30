@@ -198,8 +198,9 @@ By hand, in this order:
 2. **Each site, before deploying:** production now refuses to start unless
    `FRONTEND_URL` in `/etc/wagtail-sites/env/<site>.env` is an `https://`
    URL. Staging hosts are https too, so this only catches a leftover
-   `http://localhost` value; a deploy that hits it fails its health check and
-   rolls back.
+   `http://localhost` value. A deploy that hits it stops at its
+   `manage.py check --deploy` step, before migrating or switching, so the live
+   release keeps running.
 3. **Each site, after deploying:** run **Full rebuild** once (admin ›
    Deployments), as after every Astro upgrade.
 
