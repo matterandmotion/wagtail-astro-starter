@@ -38,7 +38,8 @@ Cloudflare ──443──> Nginx ──unix socket──> site-X-proxy.socket  
                      │                     site-X-worker.service db_worker (django-tasks), follows web
 timers (always):     site-X-tick     every 5 min  manage.py tick: scheduled publishing, due tasks,
                                                   checks of builds no task follows
-                     site-X-verify   nightly      verify_snapshots (one site at a time)
+                     site-X-verify   nightly      verify_snapshots (one site at a time), then
+                                                  deletes task results finished 14+ days ago
 ```
 
 All periodic work of a site runs in one process, `tick`, so it costs one
@@ -250,10 +251,11 @@ Measured on the test host: a running site (web and worker) uses about 250 MB
 and a cold start takes a little over a second. Timers cost the same whatever
 the traffic. An idle `tick` is one Django start-up, like the `sync_deployments`
 run that took 1.3 s of CPU there (on a recent laptop both take 0.7 s);
-`verify` takes about 1.4 s a night. That is roughly 16 s of CPU per site and
-hour, so 50 sites keep about a fifth of one core busy on average; separate
-timers for publishing (2.7 s every 5 minutes) and build checks (1.3 s every
-2 minutes) would keep a whole core busy. Each site's tick fires at its own
+`verify` takes about 1.4 s a night, plus one more start-up to delete old
+task results. That is roughly 16 s of CPU per site and hour, so 50 sites
+keep about a fifth of one core busy on average; separate timers for
+publishing (2.7 s every 5 minutes) and build checks (1.3 s every 2 minutes)
+would keep a whole core busy. Each site's tick fires at its own
 fixed offset within the 5 minutes, so the sites do not all start at once.
 
 All backends share `site.slice`, capped at 70% of RAM (pressure from 65%), so

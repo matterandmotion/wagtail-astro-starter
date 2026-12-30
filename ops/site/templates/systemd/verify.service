@@ -3,8 +3,13 @@
 #
 # Re-serialises every entry and repairs snapshot drift. The host-wide lock
 # (shared with the database backup) runs one heavy nightly job at a time.
+#
+# Then deletes task results finished more than 14 days ago, which
+# django-tasks-db would keep forever; tasks waiting or running are never
+# touched. It is light, so it runs outside the lock, and only after a
+# successful verification: a failure stops the unit where it happened.
 [Unit]
-Description=@SITE@ backend: nightly snapshot verification
+Description=@SITE@ backend: nightly snapshot verification and task cleanup
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -17,6 +22,7 @@ WorkingDirectory=@SITE_ROOT@/current/backend
 Environment=WORK_ENV=production PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=@ENV_FILE@
 ExecStart=/usr/bin/flock @NIGHTLY_LOCK@ @SITE_ROOT@/current/backend/.venv/bin/python manage.py verify_snapshots
+ExecStart=@SITE_ROOT@/current/backend/.venv/bin/python manage.py prune_db_task_results --queue-name=* --min-age-days=14
 TimeoutStartSec=4h
 Nice=10
 IOSchedulingClass=idle
