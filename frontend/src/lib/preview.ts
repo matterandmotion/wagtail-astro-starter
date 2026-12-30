@@ -17,22 +17,37 @@ export interface PreviewConfig {
   token: string | undefined;
 }
 
+// One machine's own names. A browser treats each as a different origin, so in
+// local development an admin opened on http://localhost:8000 could not frame
+// a preview whose CMS_URL is http://127.0.0.1:8000. A production CMS_URL is
+// never one of these, so production framing stays exactly CMS_URL's origin.
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/** The origins allowed to frame a preview: CMS_URL's, or every loopback name for its port. */
+function cmsFrameOrigins(cmsUrl: string | undefined): string[] {
+  if (!cmsUrl) return [];
+  let url: URL;
+  try {
+    url = new URL(cmsUrl);
+  } catch {
+    // An invalid CMS_URL is reported by loadPreview; framing stays same-origin only.
+    return [];
+  }
+  if (!LOOPBACK_HOSTS.includes(url.hostname)) return [url.origin];
+  const port = url.port ? `:${url.port}` : '';
+  return LOOPBACK_HOSTS.map((host) => `${url.protocol}//${host}${port}`);
+}
+
 /**
  * Headers for every preview response, error pages included: never cached or
  * indexed, and only the CMS may frame it (Wagtail's preview panel).
  */
 export function previewHeaders(cmsUrl: string | undefined): Record<string, string> {
-  let cmsOrigin = '';
-  try {
-    cmsOrigin = cmsUrl ? ` ${new URL(cmsUrl).origin}` : '';
-  } catch {
-    // An invalid CMS_URL is reported by loadPreview; framing stays same-origin only.
-  }
   return {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Robots-Tag': 'noindex, nofollow',
-    'Content-Security-Policy': `frame-ancestors 'self'${cmsOrigin}`,
+    'Content-Security-Policy': ["frame-ancestors 'self'", ...cmsFrameOrigins(cmsUrl)].join(' '),
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
   };

@@ -335,7 +335,8 @@ runs in the Worker on each request: it fetches the draft and the globals with
 `CMS_PREVIEW_TOKEN`, validates them with the build's schemas and renders the
 same templates with a "Preview" badge, no trackers and forms disabled.
 Responses are `no-store`, `noindex` and may be framed only by `CMS_URL`'s
-origin. Failures render a short page: 400 for an incomplete link, 404 for an
+origin; a local `CMS_URL` (`localhost`, `127.0.0.1` or `[::1]`) allows all
+three names for its port, so the admin may be opened on any of them. Failures render a short page: 400 for an incomplete link, 404 for an
 expired preview, 500 when `CMS_URL` or `CMS_PREVIEW_TOKEN` is not set, 502
 for a token or contract problem, 503 when the backend is unreachable. The
 route never imports the content store.

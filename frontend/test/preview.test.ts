@@ -75,6 +75,22 @@ describe('previewHeaders', () => {
     });
   });
 
+  it('lets every loopback name of a local CMS frame the page, for the same port', () => {
+    const local = "frame-ancestors 'self' http://localhost:8000 http://127.0.0.1:8000 http://[::1]:8000";
+    expect(previewHeaders('http://127.0.0.1:8000')['Content-Security-Policy']).toBe(local);
+    expect(previewHeaders('http://localhost:8000/')['Content-Security-Policy']).toBe(local);
+    expect(previewHeaders('http://[::1]:8000')['Content-Security-Policy']).toBe(local);
+    expect(previewHeaders('http://localhost')['Content-Security-Policy']).toBe(
+      "frame-ancestors 'self' http://localhost http://127.0.0.1 http://[::1]",
+    );
+  });
+
+  it('never widens framing for a CMS that only looks local', () => {
+    for (const cmsUrl of ['https://localhost.example.com', 'https://cms.localhost.example', 'https://127.0.0.1.example']) {
+      expect(previewHeaders(cmsUrl)['Content-Security-Policy']).toBe(`frame-ancestors 'self' ${new URL(cmsUrl).origin}`);
+    }
+  });
+
   it('falls back to same-origin framing without a valid CMS_URL', () => {
     expect(previewHeaders(undefined)['Content-Security-Policy']).toBe("frame-ancestors 'self'");
     expect(previewHeaders('not a url')['Content-Security-Policy']).toBe("frame-ancestors 'self'");

@@ -116,7 +116,9 @@ Wagtail's preview panel loads `/api/preview/?content_type=…&token=…`. The
 Worker fetches the draft and the globals with `CMS_PREVIEW_TOKEN`, validates
 them with the build's schemas and renders the page with the same templates,
 with a "Preview" badge, no trackers and forms disabled. Responses are
-`no-store`, `noindex` and may be framed only by `CMS_URL`'s origin. Failures
+`no-store`, `noindex` and may be framed only by `CMS_URL`'s origin (for a
+local `CMS_URL` such as `http://127.0.0.1:8000`, by every loopback name of
+that port, so `localhost` works too). Failures
 show a short page: 400 incomplete link, 404 expired or unknown preview, 502
 backend misconfigured (wrong token) or contract mismatch, 503 backend
 unreachable.
