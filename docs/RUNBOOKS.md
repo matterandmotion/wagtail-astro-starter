@@ -99,7 +99,7 @@ pages: builds fail with `HTTP 500 (server_error` from the manifest, and a
 deployment ends as "Could not trigger" (`Content snapshots could not be
 updated: Could not serialize page:N: …`). The traceback is in the backend
 logs (`Headless API request failed`, or the failed `process_dirty_snapshots`
-task in `journalctl -u site-X-worker`).
+task in `sudo journalctl -u site-X-worker`).
 
 1. Content the serializer cannot handle: correct it in the page or setting
    named and publish. A bug in a serializer: fix it, add a test and deploy.
